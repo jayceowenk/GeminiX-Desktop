@@ -137,6 +137,11 @@ export function Approval({ pending }: { pending: ReturnType<typeof gate> }) {
     </section>
   );
 }
+async function copyCode(content: string) {
+  if (native)
+    await execute({ tool: "copy", path: ".", root: "", content }, () => {});
+  else await navigator.clipboard.writeText(content);
+}
 export function Message({ text }: { text: string }) {
   return (
     <Markdown
@@ -150,7 +155,7 @@ export function Message({ text }: { text: string }) {
             <button
               aria-label="Copy code"
               onClick={(e) =>
-                void navigator.clipboard.writeText(
+                void copyCode(
                   e.currentTarget.parentElement?.querySelector("code")
                     ?.textContent ?? "",
                 )

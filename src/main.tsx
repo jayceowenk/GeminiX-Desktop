@@ -64,7 +64,8 @@ const icons = [
   Settings2,
 ];
 const suggestions = ["Brief this project", "Propose a patch", "Review git log"];
-function App() {
+export function App() {
+  const [shellRunning, setShellRunning] = useState(false);
   const [page, go] = useState(0),
     [ready, loaded] = useState(false),
     [cfg, configure] = useState<Settings>({}),
@@ -213,8 +214,16 @@ function App() {
           ms: Date.now() - start,
           target: action.path,
         });
-      } else
-        output = await execute(action, (line) => show((x) => x + "\n" + line));
+      } else {
+        setShellRunning(action.tool === "shell");
+        try {
+          output = await execute(action, (line) =>
+            show((x) => x + "\n" + line),
+          );
+        } finally {
+          setShellRunning(false);
+        }
+      }
       show((action.content ?? action.command ?? "") + "\n" + output);
       return output;
     }
@@ -543,7 +552,7 @@ function App() {
                     <Orbit />
                     {sandbox ? "Sandbox" : cfg.model || "Gemini"}
                   </small>
-                  {busy && drawer && !pending && native && !sandbox ? (
+                  {shellRunning ? (
                     <button onClick={() => void invoke("cancel")}>
                       Stop shell
                     </button>
@@ -661,6 +670,7 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(
-  location.search === "?quick" ? <Quick /> : <App />,
-);
+if (document.getElementById("root"))
+  createRoot(document.getElementById("root")!).render(
+    location.search === "?quick" ? <Quick /> : <App />,
+  );
