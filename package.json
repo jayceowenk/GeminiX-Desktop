@@ -1,0 +1,37 @@
+{
+  "name": "geminix-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "tauri": "tauri",
+    "lint": "prettier --check src"
+  },
+  "dependencies": {
+    "@google/genai": "^1",
+    "@tauri-apps/api": "^2",
+    "react": "^19",
+    "react-dom": "^19",
+    "react-markdown": "^10",
+    "rehype-highlight": "^7",
+    "highlight.js": "^11",
+    "lucide-react": "^0.562",
+    "qrcode.react": "^4",
+    "diff": "^8"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@tailwindcss/vite": "^4",
+    "tailwindcss": "^4",
+    "vite": "^7",
+    "typescript": "^5.9",
+    "vitest": "^4",
+    "prettier": "^3"
+  }
+}

@@ -1,0 +1,8 @@
+[[permission]]
+identifier="workspace"
+description="Local workspace controller"
+commands.allow=["control","execute","cancel"]
+[[permission]]
+identifier="submit"
+description="Forward a quick prompt"
+commands.allow=["submit"]
