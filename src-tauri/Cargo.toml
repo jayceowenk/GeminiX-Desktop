@@ -7,6 +7,9 @@ license="Apache-2.0"
 [build-dependencies]
 tauri-build="2"
 [dependencies]
+anyhow="1"
+tempfile="3"
+process-wrap={version="9",features=["tokio1"]}
 tauri={version="2", features=["tray-icon","image-png"]}
 tauri-plugin-global-shortcut="2"
 tauri-plugin-updater="2"
@@ -32,3 +35,5 @@ rmcp={version="0.16",features=["client","transport-child-process","transport-str
 [profile.dev]
 debug=0
 incremental=false
+
+

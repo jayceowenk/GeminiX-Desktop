@@ -1806,6 +1806,7 @@ dependencies = [
 name = "geminix-desktop"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "arboard",
  "axum",
  "base64 0.22.1",
@@ -1816,6 +1817,7 @@ dependencies = [
  "keyring",
  "local-ip-address",
  "open",
+ "process-wrap",
  "rfd",
  "rmcp",
  "rusqlite",
@@ -1827,6 +1829,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-updater",
+ "tempfile",
  "tokio",
  "uuid",
 ]

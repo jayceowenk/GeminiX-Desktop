@@ -1,0 +1,1 @@
+{"main-access":{"identifier":"main-access","description":"","local":true,"windows":["main"],"permissions":["workspace","core:event:allow-listen","core:event:allow-unlisten"]},"quick-access":{"identifier":"quick-access","description":"","local":true,"windows":["quick"],"permissions":["submit"]}}

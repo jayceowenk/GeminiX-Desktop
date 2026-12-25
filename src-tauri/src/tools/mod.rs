@@ -1,0 +1,218 @@
+use crate::*;
+use std::fs;
+use std::path::{Component, PathBuf};
+use tauri::ipc::Channel;
+mod shell;
+const LIMIT: u64 = 512 * 1024;
+fn resolve(root: &Path, name: &str, new: bool) -> Result<PathBuf> {
+    ensure!(
+        !name.contains([':', '\\', '\0'])
+            && Path::new(name)
+                .components()
+                .all(|c| matches!(c, Component::Normal(_) | Component::CurDir)),
+        "Invalid relative path"
+    );
+    let p = root.join(name);
+    let real = if new {
+        ensure!(fs::symlink_metadata(&p).is_err(), "Destination exists");
+        dunce::canonicalize(p.parent().context("Missing parent")?)?
+            .join(p.file_name().context("Missing filename")?)
+    } else {
+        dunce::canonicalize(&p)?
+    };
+    ensure!(real.starts_with(root), "Outside workspace");
+    Ok(real)
+}
+fn read(p: &Path) -> Result<String> {
+    let m = p.metadata()?;
+    ensure!(
+        m.is_file() && m.len() <= LIMIT,
+        "Expected a text file under 512 KiB"
+    );
+    Ok(fs::read_to_string(p)?)
+}
+fn files(root: &Path, a: &Value) -> Result<String> {
+    let t = s(a, "tool");
+    let p = resolve(root, s(a, "path"), t == "create")?;
+    match t {
+        "read" => read(&p),
+        "list" => Ok(fs::read_dir(p)?
+            .take(500)
+            .flatten()
+            .map(|d| d.file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("\n")),
+        "search" => {
+            let mut hits = vec![];
+            for item in ignore::WalkBuilder::new(p)
+                .require_git(false)
+                .git_global(false)
+                .parents(false)
+                .max_filesize(Some(LIMIT))
+                .build()
+                .flatten()
+                .take(20000)
+            {
+                if item.file_type().is_some_and(|x| x.is_file()) {
+                    let path = dunce::canonicalize(item.path())?;
+                    if path.starts_with(root)
+                        && read(&path).is_ok_and(|x| x.contains(s(a, "query")))
+                    {
+                        hits.push(path.strip_prefix(root)?.display().to_string());
+                        if hits.len() == 100 {
+                            break;
+                        }
+                    }
+                }
+            }
+            Ok(hits.join("\n"))
+        }
+        "create" => {
+            use std::io::Write;
+            let data = s(a, "content");
+            ensure!(data.len() <= LIMIT as usize);
+            fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(p)?
+                .write_all(data.as_bytes())?;
+            Ok("Created".into())
+        }
+        "patch" => {
+            let old = read(&p)?;
+            let next = diffy::apply(&old, &diffy::Patch::from_str(s(a, "content"))?)?;
+            ensure!(next.len() <= LIMIT as usize);
+            let mut f = tempfile::NamedTempFile::new_in(p.parent().context("Parent")?)?;
+            use std::io::Write;
+            f.write_all(next.as_bytes())?;
+            f.as_file().set_permissions(p.metadata()?.permissions())?;
+            ensure!(read(&p)? == old, "File changed");
+            f.persist(p)?;
+            Ok("Applied".into())
+        }
+        "move" => {
+            let dest = resolve(root, s(a, "to"), true)?;
+            ensure!(p.is_file());
+            fs::hard_link(&p, dest)?;
+            fs::remove_file(p)?;
+            Ok("Moved".into())
+        }
+        "open" => {
+            ensure!(
+                p.is_dir()
+                    || matches!(
+                        p.extension().and_then(|x| x.to_str()),
+                        Some("txt" | "md" | "png" | "jpg" | "pdf")
+                    )
+            );
+            open::that(p)?;
+            Ok("Opened".into())
+        }
+        _ => bail!("Unknown tool"),
+    }
+}
+fn capture() -> Result<String> {
+    use base64::Engine;
+    let img = screenshots::Screen::from_point(0, 0)?.capture()?;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut buf, screenshots::image::ImageFormat::Png)?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(buf.into_inner()))
+}
+pub fn capability(t: &str) -> &'static str {
+    match t {
+        "read" | "search" | "list" => "files",
+        "create" | "move" | "patch" => "writes",
+        "shell" => "terminal",
+        "clipboard" | "copy" => "clipboard",
+        "screen" => "screen",
+        "open" | "url" => "launch",
+        "external" => "mcp",
+        _ => "invalid",
+    }
+}
+pub fn ask(a: &Value) -> bool {
+    rfd::MessageDialog::new()
+        .set_title("GeminiX | Confirm local access")
+        .set_description(serde_json::to_string_pretty(a).unwrap())
+        .set_buttons(rfd::MessageButtons::OkCancel)
+        .show()
+        == rfd::MessageDialogResult::Ok
+}
+pub async fn run(
+    db: &Store,
+    a: &Value,
+    ch: Option<Channel<String>>,
+    stop: tokio::sync::oneshot::Receiver<()>,
+) -> Result<String> {
+    let t = s(a, "tool");
+    let cfg = db.get("settings");
+    ensure!(
+        cfg["accepted"] == true && cfg[capability(t)] == true,
+        "Enable this capability in Settings"
+    );
+    match t {
+        "screen" => return capture(),
+        "clipboard" => return Ok(arboard::Clipboard::new()?.get_text()?),
+        "copy" => {
+            arboard::Clipboard::new()?.set_text(s(a, "content"))?;
+            return Ok("Copied".into());
+        }
+        "url" => {
+            let u = tauri::Url::parse(s(a, "url"))?;
+            ensure!(u.scheme() == "https");
+            open::that(u.as_str())?;
+            return Ok("Opened".into());
+        }
+        "external" => return mcp::client(a).await,
+        _ => (),
+    }
+    let root = s(a, "root");
+    ensure!(
+        db.roots()?.iter().any(|p| p == root),
+        "Choose an approved workspace"
+    );
+    let canonical = dunce::canonicalize(root)?;
+    ensure!(canonical == Path::new(root), "Root changed");
+    if t == "shell" {
+        let cwd = resolve(&canonical, s(a, "path"), false)?;
+        shell::run(cwd, a, cfg, ch, stop).await
+    } else {
+        files(&canonical, a)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn traversal() {
+        let d = tempfile::tempdir().unwrap();
+        let r = dunce::canonicalize(d.path()).unwrap();
+        for bad in [
+            "../secret",
+            "/etc/passwd",
+            "C:/Windows",
+            "..\\x",
+            "a:stream",
+        ] {
+            assert!(resolve(&r, bad, true).is_err())
+        }
+        assert!(resolve(&r, "safe", true).is_ok())
+    }
+    #[test]
+    fn escape() {
+        let d = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let link = d.path().join("link");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.path(), link).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(link)
+            .arg(outside.path())
+            .status()
+            .unwrap()
+            .success());
+        assert!(resolve(&dunce::canonicalize(d.path()).unwrap(), "link/x", true).is_err())
+    }
+}
