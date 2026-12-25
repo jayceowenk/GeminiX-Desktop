@@ -17,6 +17,7 @@ export function Preferences({
 }) {
   const [value, set] = useState(cfg),
     [key, input] = useState(""),
+    [checking, setChecking] = useState(false),
     [status, say] = useState("");
   return (
     <article>
@@ -31,6 +32,24 @@ export function Preferences({
       <Choices value={value} onChange={set} />
       {cfg.accepted && (
         <>
+          {native && (
+            <button
+              disabled={checking}
+              onClick={async () => {
+                setChecking(true);
+                say("");
+                try {
+                  say(await control<string>("update"));
+                } catch (error) {
+                  say("Update check failed. " + String(error));
+                } finally {
+                  setChecking(false);
+                }
+              }}
+            >
+              {checking ? "Checking..." : "Check for updates"}
+            </button>
+          )}
           <h3>Gemini</h3>
           <p>
             {hasKey

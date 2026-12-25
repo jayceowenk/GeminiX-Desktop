@@ -1,7 +1,6 @@
 name: Draft signed desktop release
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -66,3 +65,4 @@ jobs:
           releaseDraft: true
           args: --config src-tauri/signing.json
           includeUpdaterJson: true
+

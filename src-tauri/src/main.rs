@@ -111,6 +111,17 @@ async fn control(
 async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<Value> {
     let db = &state.db;
     match op {
+        "update" => {
+            use tauri_plugin_updater::UpdaterExt;
+            let Some(update) = app.updater()?.check().await? else {
+                return Ok(json!("You have the latest version."));
+            };
+            if !tools::ask(&json!({"Install verified GeminiX update and restart":update.version})) {
+                return Ok(json!("Update cancelled."));
+            }
+            update.download_and_install(|_, _| {}, || {}).await?;
+            app.restart()
+        }
         "load" => {
             let has_key = credential("gemini")
                 .and_then(|e| Ok(e.get_password()?))
