@@ -119,11 +119,18 @@ pub async fn run(
         .kill_on_drop(true);
     #[cfg(windows)]
     c.env("SystemRoot", r"C:\Windows")
-        .creation_flags(0x08000000);
+        .env("PATH", r"C:\Windows\System32;C:\Windows")
+        .env("TEMP", std::env::temp_dir())
+        .env("TMP", std::env::temp_dir());
     let mut wrap = CommandWrap::from(c);
     wrap.wrap(KillOnDrop);
     #[cfg(windows)]
-    wrap.wrap(JobObject);
+    {
+        // JobObject replaces raw Tokio flags when it suspends the process.
+        let mut flags = CreationFlags(Default::default());
+        flags.0 .0 = 0x08000000; // CREATE_NO_WINDOW
+        wrap.wrap(flags).wrap(JobObject);
+    }
     #[cfg(unix)]
     wrap.wrap(ProcessGroup::leader());
     let mut child = wrap.spawn()?;
@@ -134,7 +141,15 @@ pub async fn run(
     tokio::select! {
     _ = stop=>{Box::into_pin(child.kill()).await?;bail!("Cancelled")},
     _ = tokio::time::sleep(duration)=>{Box::into_pin(child.kill()).await?;bail!("Timed out")},
-    result=async{tokio::join!(child.wait(),drain(stdout,&ch,""),drain(stderr,&ch,"stderr: "))}=>Ok(format!("{}{}\n{}",result.1?,result.2?,result.0?))
+    result=async{
+        // Nested Windows jobs can miss completion-port notifications. Wait for
+        // the shell and both pipes, retaining the outer kill-on-drop job.
+        #[cfg(windows)]
+        let exit = child.inner_mut().wait();
+        #[cfg(unix)]
+        let exit = child.wait();
+        tokio::join!(exit,drain(stdout,&ch,""),drain(stderr,&ch,"stderr: "))
+    }=>Ok(format!("{}{}\n{}",result.1?,result.2?,result.0?))
     }
 }
 #[test]
