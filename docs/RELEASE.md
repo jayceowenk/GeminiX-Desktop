@@ -9,7 +9,7 @@
 ## Signing
 
 - Generate a dedicated updater key with `npm run tauri signer generate -- -w <private-path-outside-repository>`. Keep an offline backup. Save the private key and password in the protected release environment as TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
-- Set UPDATER_PUBLIC_KEY and UPDATER_ENDPOINT as GitHub environment variables. Use the public key file contents and an HTTPS endpoint serving the published latest.json. The Rust updater plugin is initialized. Update checks and installation UI are not enabled in this build.
+- Set UPDATER_PUBLIC_KEY and UPDATER_ENDPOINT as GitHub environment variables. Use the public key file contents and an HTTPS endpoint serving the published latest.json. The Rust updater plugin initializes only when the release overlay is present. Update checks and installation UI are not enabled in this build.
 - Windows needs WINDOWS_CERTIFICATE as a base64 PFX and WINDOWS_CERTIFICATE_PASSWORD. The workflow imports it into the temporary runner certificate store. For local builds set WINDOWS_THUMBPRINT to the installed signing certificate. Configure hardware-backed signing separately if required by the issuer.
 - macOS needs APPLE_CERTIFICATE as a base64 Developer ID Application identity, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD as an app-specific password, and APPLE_TEAM_ID. Verify notarization and stapling.
 - For a signed local build supply the corresponding process environment through your secret manager and run the commands below. The generated Tauri overlay contains public settings only. Do not create an environment file.

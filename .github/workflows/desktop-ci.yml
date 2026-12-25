@@ -31,3 +31,20 @@ jobs:
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: npm run tauri build -- --debug --no-bundle
+      - name: Check unsigned Windows startup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath "src-tauri/target/debug/geminix-desktop.exe" -WindowStyle Hidden -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $app.Refresh()
+            if ($app.HasExited -or !$app.Responding -or $app.MainWindowTitle -ne 'GeminiX Desktop') {
+              throw 'Desktop failed to open'
+            }
+          } finally {
+            if (!$app.HasExited) {
+              $null = $app.CloseMainWindow()
+              if (!$app.WaitForExit(10000)) { throw 'Desktop did not close' }
+            }
+          }
