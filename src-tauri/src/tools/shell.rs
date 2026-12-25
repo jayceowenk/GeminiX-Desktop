@@ -150,3 +150,22 @@ fn denylist() {
     }
     assert!(guard("pwd", "").is_ok())
 }
+
+#[tokio::test]
+async fn run_scoped_command() {
+    let d = tempfile::tempdir().unwrap();
+    let (_tx, rx) = tokio::sync::oneshot::channel();
+    let output = run(
+        dunce::canonicalize(d.path()).unwrap(),
+        &json!({"command":"pwd"}),
+        json!({}),
+        None,
+        rx,
+    )
+    .await
+    .unwrap();
+    assert!(
+        output.contains(d.path().file_name().unwrap().to_str().unwrap()),
+        "{output}"
+    );
+}

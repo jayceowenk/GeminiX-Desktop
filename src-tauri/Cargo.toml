@@ -5,18 +5,18 @@ version="0.1.0"
 edition="2021"
 license="Apache-2.0"
 [build-dependencies]
-tauri-build="2"
+tauri-build= { version = "2", features = [] }
 [dependencies]
 anyhow="1"
 tempfile="3"
-process-wrap={version="9",features=["tokio1"]}
-tauri={version="2", features=["tray-icon","image-png"]}
+process-wrap= {version="9",features= ["tokio1"] }
+tauri= {version="2", features= ["tray-icon", "image-png"] }
 tauri-plugin-global-shortcut="2"
 tauri-plugin-updater="2"
-serde={version="1",features=["derive"]}
+serde= {version="1",features= ["derive"] }
 serde_json="1"
-rusqlite={version="0.37",features=["bundled"]}
-keyring={version="3",features=["apple-native","windows-native","sync-secret-service","crypto-rust"]}
+rusqlite= {version="0.37",features= ["bundled"] }
+keyring= {version="3",features= ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 dunce="1"
 ignore="0.4"
 diffy="0.4"
@@ -27,11 +27,11 @@ base64="0.22"
 open="5"
 axum="0.8"
 sha2="0.10"
-uuid={version="1",features=["v4"]}
+uuid= {version="1",features= ["v4"] }
 local-ip-address="0.6"
-tokio={version="1",features=["full"]}
+tokio= {version="1",features= ["full"] }
 futures="0.3"
-rmcp={version="0.16",features=["client","transport-child-process","transport-streamable-http-client-reqwest","reqwest"]}
+rmcp= {version="0.16",features= ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
 [profile.dev]
 debug=0
 incremental=false

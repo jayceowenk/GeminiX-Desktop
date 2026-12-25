@@ -12,7 +12,40 @@ fn resolve(root: &Path, name: &str, new: bool) -> Result<PathBuf> {
                 .all(|c| matches!(c, Component::Normal(_) | Component::CurDir)),
         "Invalid relative path"
     );
-    let p = root.join(name);
+    let mut p = root.to_owned();
+    for part in Path::new(name).components() {
+        if let Component::Normal(segment) = part {
+            let part = segment.to_string_lossy();
+            ensure!(!part.ends_with([' ', '.']), "Ambiguous path");
+            #[cfg(windows)]
+            {
+                let stem = part
+                    .split('.')
+                    .next()
+                    .unwrap_or_default()
+                    .to_ascii_uppercase();
+                ensure!(
+                    !matches!(
+                        stem.as_str(),
+                        "NUL" | "CON" | "PRN" | "AUX" | "CONIN$" | "CONOUT$"
+                    ) && !((stem.starts_with("LPT") || stem.starts_with("COM")) && stem.len() == 4),
+                    "Reserved device"
+                );
+            }
+            p.push(segment);
+            if let Ok(meta) = fs::symlink_metadata(&p) {
+                ensure!(!meta.is_symlink(), "Symbolic links are disabled");
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    ensure!(
+                        meta.file_attributes() & 1024 == 0,
+                        "Reparse points are disabled"
+                    );
+                }
+            }
+        }
+    }
     let real = if new {
         ensure!(fs::symlink_metadata(&p).is_err(), "Destination exists");
         dunce::canonicalize(p.parent().context("Missing parent")?)?
@@ -215,4 +248,27 @@ mod tests {
             .success());
         assert!(resolve(&dunce::canonicalize(d.path()).unwrap(), "link/x", true).is_err())
     }
+}
+
+#[test]
+fn scoped_edits_and_search() {
+    let d = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(d.path()).unwrap();
+    let a = json!({"tool":"create","path":"note.txt","content":"alpha\n"});
+    files(&root, &a).unwrap();
+    assert!(files(&root, &a).is_err());
+    files(&root,&json!({"tool":"patch","path":"note.txt","content":"--- a/note.txt\n+++ b/note.txt\n@@ -1 +1 @@\n-alpha\n+beta\n"})).unwrap();
+    assert_eq!(read(&root.join("note.txt")).unwrap(), "beta\n");
+    fs::write(root.join(".gitignore"), "ignore.txt\n").unwrap();
+    fs::write(root.join("ignore.txt"), "beta").unwrap();
+    assert_eq!(
+        files(&root, &json!({"tool":"search","path":".","query":"beta"})).unwrap(),
+        "note.txt"
+    );
+    files(
+        &root,
+        &json!({"tool":"move","path":"note.txt","to":"next.txt"}),
+    )
+    .unwrap();
+    assert!(!root.join("note.txt").exists());
 }

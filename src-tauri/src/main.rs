@@ -21,7 +21,7 @@ fn credential(name: &str) -> Result<keyring::Entry> {
 struct App {
     db: Arc<Store>,
     cancel: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    bridge: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    bridge: Mutex<Option<mcp::Running>>,
 }
 fn main_only(window: &tauri::Window) -> Result<()> {
     ensure!(window.label() == "main");
@@ -102,26 +102,82 @@ async fn control(
     op: String,
     data: Value,
 ) -> Result<Value, String> {
-    async{
-main_only(&window)?;let db=&state.db;
-match op.as_str(){
-"load"=>return Ok(json!({"settings":db.get("settings"),"history":db.get("history"),"books":db.get("books"),"runs":db.get("runs"),"roots":db.roots()?,"hasKey":credential("gemini").and_then(|e|Ok(e.get_password()?)).is_ok()})),
-"settings"|"history"|"runs"|"books"=>{db.0.lock().unwrap().execute("INSERT OR REPLACE INTO state VALUES(?,?)",[op.as_str(),&data.to_string()])?;},
-"key"=>{let e=credential("gemini")?;if let Some(value)=data.as_str(){if value.is_empty(){e.delete_credential()?}else{e.set_password(value)?}}else{return Ok(json!(e.get_password()?))}},
-"add"=>{if let Some(path)=rfd::FileDialog::new().pick_folder(){let path=dunce::canonicalize(path)?;ensure!(path.parent().is_some(),"Select a subfolder");db.0.lock().unwrap().execute("INSERT OR IGNORE INTO roots VALUES(?)",[path.to_str().context("Invalid path")?])?;}return Ok(json!(db.roots()?))},
-"remove"=>{db.0.lock().unwrap().execute("DELETE FROM roots WHERE path=?",[data.as_str().unwrap_or_default()])?;return Ok(json!(db.roots()?))},
-"audit"=>return db.audit(),
-"decision"=>db.log(&data,s(&data,"decision"),data["ms"].as_u64().unwrap_or_default().into())?,
-"start"|"stop"=>{
-if let Some(task)=state.bridge.lock().unwrap().take(){task.abort()}
-let _=credential("bridge")?.delete_credential();
-let mut label="GeminiX | Local";
-let mut result=Value::Null;
-if op=="start"{let (uri,task)=mcp::start(db.clone(),data).await?;*state.bridge.lock().unwrap()=Some(task);label="GeminiX | Bridge online";result=json!(uri)}
-if let Some(tray)=app.tray_by_id("status"){tray.set_tooltip(Some(label))?}return Ok(result)},
-_=>bail!("Invalid operation")
-}Ok(Value::Null)
-}.await.map_err(|e:anyhow::Error|e.to_string())
+    main_only(&window).map_err(|e| e.to_string())?;
+    dispatch(app, &state, &op, data)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<Value> {
+    let db = &state.db;
+    match op {
+        "load" => {
+            let has_key = credential("gemini")
+                .and_then(|e| Ok(e.get_password()?))
+                .is_ok();
+            return Ok(json!({
+            "settings":db.get("settings"),"history":db.get("history"),
+            "books":db.get("books"),"runs":db.get("runs"),
+            "roots":db.roots()?,"hasKey":has_key
+            }));
+        }
+        "settings" | "history" | "runs" | "books" => {
+            db.0.lock().unwrap().execute(
+                "INSERT OR REPLACE INTO state VALUES(?,?)",
+                [op, &data.to_string()],
+            )?;
+        }
+        "key" => {
+            let e = credential("gemini")?;
+            match data.as_str() {
+                Some("") => e.delete_credential()?,
+                Some(key) => e.set_password(key)?,
+                None => return Ok(json!(e.get_password()?)),
+            }
+        }
+        "add" => {
+            if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                let path = dunce::canonicalize(path)?;
+                ensure!(path.parent().is_some(), "Select a subfolder");
+                db.0.lock().unwrap().execute(
+                    "INSERT OR IGNORE INTO roots VALUES(?)",
+                    [path.to_str().context("Invalid path")?],
+                )?;
+            }
+            return Ok(json!(db.roots()?));
+        }
+        "remove" => {
+            db.0.lock().unwrap().execute(
+                "DELETE FROM roots WHERE path=?",
+                [data.as_str().unwrap_or_default()],
+            )?;
+            return Ok(json!(db.roots()?));
+        }
+        "audit" => return db.audit(),
+        "decision" => db.log(
+            &data,
+            s(&data, "decision"),
+            data["ms"].as_u64().unwrap_or_default().into(),
+        )?,
+        "start" | "stop" => {
+            state.bridge.lock().unwrap().take();
+            let _ = credential("bridge")?.delete_credential();
+            let mut label = "GeminiX | Local";
+            let mut result = Value::Null;
+            if op == "start" {
+                let (uri, task) = mcp::start(db.clone(), data).await?;
+                *state.bridge.lock().unwrap() = Some(task);
+                label = "GeminiX | Bridge online";
+                result = json!(uri)
+            }
+            if let Some(tray) = app.tray_by_id("status") {
+                tray.set_tooltip(Some(label))?
+            }
+            return Ok(result);
+        }
+        _ => bail!("Invalid operation"),
+    }
+    Ok(Value::Null)
 }
 fn main() {
     tauri::Builder::default()
@@ -149,7 +205,11 @@ fn main() {
             tauri::tray::TrayIconBuilder::with_id("status")
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("GeminiX | Local")
-                .on_tray_icon_event(|tray, _| show(tray.app_handle(), "main"))
+                .on_tray_icon_event(|tray, event| {
+                    if matches!(event, tauri::tray::TrayIconEvent::Click { .. }) {
+                        show(tray.app_handle(), "main")
+                    }
+                })
                 .build(app)?;
             Ok(())
         })
