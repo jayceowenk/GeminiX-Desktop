@@ -144,7 +144,34 @@ fn files(root: &Path, a: &Value) -> Result<String> {
         _ => bail!("Unknown tool"),
     }
 }
-fn capture() -> Result<String> {
+#[cfg(target_os = "linux")]
+async fn capture() -> Result<String> {
+    use ashpd::desktop::screenshot::Screenshot;
+    use base64::Engine;
+    let response = Screenshot::request()
+        .interactive(true)
+        .modal(true)
+        .send()
+        .await?
+        .response()?;
+    let path = response
+        .uri()
+        .to_file_path()
+        .map_err(|_| anyhow::anyhow!("Expected a local screenshot"))?;
+    let meta = tokio::fs::symlink_metadata(&path).await?;
+    ensure!(
+        meta.is_file() && meta.len() <= 16 * 1024 * 1024,
+        "Invalid screenshot size"
+    );
+    let png = tokio::fs::read(path).await?;
+    ensure!(
+        png.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "Expected a PNG screenshot"
+    );
+    Ok(base64::engine::general_purpose::STANDARD.encode(png))
+}
+#[cfg(not(target_os = "linux"))]
+async fn capture() -> Result<String> {
     use base64::Engine;
     let img = screenshots::Screen::from_point(0, 0)?.capture()?;
     let mut buf = std::io::Cursor::new(Vec::new());
@@ -184,7 +211,7 @@ pub async fn run(
         "Enable this capability in Settings"
     );
     match t {
-        "screen" => return capture(),
+        "screen" => return capture().await,
         "clipboard" => return Ok(arboard::Clipboard::new()?.get_text()?),
         "copy" => {
             arboard::Clipboard::new()?.set_text(s(a, "content"))?;
