@@ -134,6 +134,11 @@ impl Host {
                 } else {
                     let mut cmd = tokio::process::Command::new(dunce::canonicalize(endpoint)?);
                     cmd.args(&argv).env_clear().kill_on_drop(true);
+                    #[cfg(windows)]
+                    if let Some(root) = std::env::var_os("SystemRoot") {
+                        // Windows resolves system cryptography providers using this directory.
+                        cmd.env("SystemRoot", root);
+                    }
                     ().serve(TokioChildProcess::new(cmd)?).await?
                 };
                 let list = client.list_all_tools().await?;
