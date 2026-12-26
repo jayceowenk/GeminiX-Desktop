@@ -3,7 +3,8 @@
 name="geminix-desktop"
 version="1.0.0"
 edition="2021"
-license="Apache-2.0"
+license="AGPL-3.0-only"
+authors= ["Owen Software Services Holdings LLC"]
 [build-dependencies]
 tauri-build= { version = "2", features = [] }
 [dependencies]

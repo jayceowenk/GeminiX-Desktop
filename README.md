@@ -77,8 +77,16 @@ npm run tauri build -- --debug --no-bundle
 npm run tauri build -- --no-bundle
 ```
 
-For platform bundles run `npm run tauri build` on each target OS. Outputs land under `src-tauri/target/release/bundle`. See the [Windows verification report](docs/VERIFICATION.md) and [release checklist](docs/RELEASE.md) for signatures, platform credentials and update verification. Verify each installer and perform real-account smoke tests before publishing. Apache-2.0. See [Contributing](CONTRIBUTING.md).
+For platform bundles run `npm run tauri build` on each target OS. Outputs land under `src-tauri/target/release/bundle`. See the [Windows verification report](docs/VERIFICATION.md) and [release checklist](docs/RELEASE.md) for signatures, platform credentials and update verification. Verify each installer and perform real-account smoke tests before publishing. See [Contributing](CONTRIBUTING.md).
 
 ## Optional accounts and billing
 
 Run the companion server to enable Privacy Token packs, monthly relay plans and Stripe Checkout. BYOK still works without an account. See [Billing setup](BILLING_SETUP.md).
+
+## License
+
+Copyright (c) 2026 Owen Software Services Holdings LLC.
+
+GeminiX Desktop is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See the [LICENSE](./LICENSE) file for details.
+
+Note: The GeminiX name, logo, and hosted Private Relay service are property of Owen Software Services Holdings LLC and are not covered by this license.

@@ -1,6 +1,8 @@
 {
   "name": "geminix-desktop",
   "private": true,
+  "license": "AGPL-3.0-only",
+  "author": "Owen Software Services Holdings LLC",
   "version": "1.0.0",
   "type": "module",
   "scripts": {
