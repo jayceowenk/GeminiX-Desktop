@@ -32,7 +32,8 @@ export function billing(
   },
 ) {
   const stripeApi = () => {
-    if (!stripe) throw new HttpError(503, "Stripe checkout is unavailable.");
+    if (!stripe || !config.webhookSecret)
+      throw new HttpError(503, "Stripe checkout is unavailable.");
     return stripe;
   };
   const priceId = (plan: Plan, promo: boolean) =>
@@ -61,7 +62,7 @@ export function billing(
         promo,
         embedded: !!config.publishableKey,
         available: plans
-          .filter((p) => stripe && priceId(p, promo))
+          .filter((p) => stripe && config.webhookSecret && priceId(p, promo))
           .map((p) => p.id),
       });
     }),

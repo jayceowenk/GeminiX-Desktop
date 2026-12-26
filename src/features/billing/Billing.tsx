@@ -540,6 +540,12 @@ export function Commerce({
             <h3>
               <KeyRound /> Relay keys
             </h3>
+            {offer && offer.available.length === 0 && !catalogError && (
+              <p role="status">
+                Checkout opens when the service operator connects Stripe. You
+                can use your own Gemini key in Settings.
+              </p>
+            )}
             <p>{TOKEN_INFO}</p>
             {account?.tokens.map((key) => (
               <div className="row relay-key" key={key.id}>

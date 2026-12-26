@@ -1,6 +1,6 @@
 # GeminiX accounts, Private Relay and Stripe
 
-The desktop app remains usable with a Gemini BYOK key and no account. The separate service runs on an up-to-date Node.js 22 LTS release or newer with SQLite. The desktop stores the account session and current relay key in the native keychain. The service stores password, refresh and relay secrets only as hashes. Only the server environment holds the Stripe secret key, webhook secret and relay Gemini key.
+The desktop app remains usable with a Gemini BYOK key and no account. The separate service runs on Node.js 24 LTS or newer with SQLite. The desktop stores the account session and current relay key in the native keychain. The service stores password, refresh and relay secrets only as hashes. Only the server environment holds the Stripe secret key, webhook secret and relay Gemini key.
 
 ## Local setup
 
@@ -40,3 +40,17 @@ Test BYOK signed out, device key rotation, password change with session revocati
 - Set `PUBLIC_URL` to the deployed HTTPS service origin. Set `VITE_GEMINIX_ACCOUNT_URL` to that same origin when building the desktop. Run `node scripts/billing-config.mjs` followed by `npm run tauri build -- --config src-tauri/billing.json` from that environment. The overlay contains the exact HTTPS service origin for API and payment-frame requests. The separate checkout frame loads Stripe.js directly from Stripe and receives just the Checkout Session credentials.
 - Use dedicated live API keys, live Price IDs, and a live webhook signing secret in the production server environment. Register `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`, `customer.subscription.updated` and `customer.subscription.deleted`. Disable any test-only payment methods. Verify the Checkout iframe on the target webviews, browser fallback, webhook replay, renewal and billing portal with the deployment configuration. Check your Stripe Dashboard's applicable PCI requirements.
 - Keep test and production SQLite databases, Stripe configuration and JWT secrets separate. Testing against real Stripe requires a configured test account. Never put secret keys in Vite variables or desktop build configuration.
+
+## Provision the catalog and hosted service
+
+With the appropriate merchant test key available to the server, run `npm run --silent billing:prices`. The command creates or reuses the eight products and their USD prices and prints only the Price ID assignments. Import those assignments into the service environment. For the live catalog, supply the live key in your secrets manager and run `npm run --silent billing:prices -- --live`. Configure the portal and signed webhook separately for each mode.
+
+Build the service image from the repository root with `docker build -f server/Dockerfile -t geminix-relay .`. Run it behind your HTTPS ingress with a persistent volume mounted at `/data`, one replica, and the variables in `server/.env.example`. Set the GitHub repository variable `GEMINIX_ACCOUNT_URL` to the public service origin for packaged desktop clients. Without that variable, packages use the documented loopback service.
+
+### GeminiX public desktop releases
+
+The release uses `https://geminix.owensoftware.services`. Create a Cloudflare DNS record for **geminix** pointing to the service host's assigned hostname (CNAME) or public IP (A). Configure the same custom domain at the host and enable HTTPS. Set `PUBLIC_URL=https://geminix.owensoftware.services`, `BIND_ADDRESS=0.0.0.0`, `DATABASE_URL=file:/data/geminix.sqlite`, and a persistent disk mounted at `/data`. Check `https://geminix.owensoftware.services/healthz` for `{"ok":true}` and register `https://geminix.owensoftware.services/api/billing/webhook` in Stripe. Keep live sales disabled until a test-mode purchase and webhook delivery succeed on your deployment.
+
+For a single Linux host, use the included Compose stack. Point the DNS record directly to the host, allow inbound TCP 80 and 443, and leave the Cloudflare record DNS-only for initial certificate issuance. Copy `server/.env.example` to `server/.env`, restrict it to the operator, and set the JWT secret. From the repository root run `docker compose up -d --build`. Caddy obtains and renews the certificate and streams requests to the private service. Compose sets the production URL, database location and app origins. It trusts one private proxy hop. Keep port 8787 internal. Back up the relay-data volume consistently using SQLite backup tooling or while the service is stopped. Preserve the Caddy volumes across restarts.
+
+To set up a merchant test account later, add the Stripe and Gemini settings to `server/.env`, run `docker compose run --rm --no-deps relay node server/setup-prices.mjs`, save its Price ID assignments, and run `docker compose up -d` to apply them. Repeat in an isolated live database with live keys and explicit `--live` once testing is complete. Keep checkout disabled until the merchant webhook and upstream service are ready.

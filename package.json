@@ -3,7 +3,7 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "author": "Owen Software Services Holdings LLC",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +12,7 @@
     "test": "vitest run",
     "tauri": "tauri",
     "lint": "eslint src server --max-warnings=0 && prettier --check src server/*.ts server/tsconfig.json",
+    "billing:prices": "node --env-file-if-exists=server/.env --import tsx server/setup-prices.ts",
     "server:dev": "npm run server:build && node --env-file-if-exists=server/.env --import tsx server/index.ts",
     "server:typecheck": "tsc -p server/tsconfig.json",
     "server:build": "esbuild server/checkout-frame.ts --bundle --format=esm --minify --outfile=server/public/checkout.mjs"

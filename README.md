@@ -4,7 +4,7 @@ Ask Gemini to investigate a project, review an exact diff, approve a build and i
 
 ## Run locally
 
-Install Node.js 22.12+ with npm, stable Rust with Clippy and rustfmt, and [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/). Windows needs WebView2 and a compatible native toolchain such as Visual Studio C++ Build Tools. On macOS install Xcode command line tools. On Ubuntu install WebKitGTK 4.1, GTK, AppIndicator, OpenSSL, DBus and the development packages in [.github/workflows/desktop-ci.yml](.github/workflows/desktop-ci.yml). Linux needs a running Secret Service and a screenshot portal for those features. Native process tests require npm on PATH.
+Install Node.js 24 LTS or newer with npm, stable Rust with Clippy and rustfmt, and [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/). Windows needs WebView2 and a compatible native toolchain such as Visual Studio C++ Build Tools. On macOS install Xcode command line tools. On Ubuntu install WebKitGTK 4.1, GTK, AppIndicator, OpenSSL, DBus and the development packages in [.github/workflows/desktop-ci.yml](.github/workflows/desktop-ci.yml). Linux needs a running Secret Service and a screenshot portal for those features. Native process tests require npm on PATH.
 
 ```sh
 npm ci

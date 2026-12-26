@@ -1,3 +1,4 @@
+import "./billing-config.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 const env = process.env;
 const config = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
@@ -22,6 +23,7 @@ if (process.platform === "darwin")
 writeFileSync(
   "src-tauri/signing.json",
   JSON.stringify({
+    app: JSON.parse(readFileSync("src-tauri/billing.json", "utf8")).app,
     bundle,
     plugins: {
       updater: {

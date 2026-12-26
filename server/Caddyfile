@@ -1,0 +1,5 @@
+geminix.owensoftware.services {
+    reverse_proxy relay:8787 {
+        flush_interval -1
+    }
+}

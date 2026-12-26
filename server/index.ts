@@ -24,6 +24,7 @@ if (Buffer.byteLength(jwtSecret) < 32)
   throw Error("JWT_ACCESS_SECRET must have at least 32 random bytes");
 const app = express();
 app.disable("x-powered-by");
+if (env.TRUST_INGRESS === "true") app.set("trust proxy", 1);
 const origins = new Set(
   (
     env.DESKTOP_ORIGINS ??
@@ -34,7 +35,7 @@ app.use((req, res, next) => {
   const origin = req.get("origin");
   res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
   if (origin) {
-    if (!origins.has(origin)) {
+    if (!origins.has(origin) && origin !== url.origin) {
       res.status(403).json({ error: "Origin not allowed." });
       return;
     }

@@ -1,0 +1,9 @@
+**
+!package.json
+!package-lock.json
+!server/
+!server/*.ts
+!server/schema.sql
+!src/
+!src/config/
+!src/config/pricing.ts
