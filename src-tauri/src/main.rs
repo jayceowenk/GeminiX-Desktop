@@ -20,6 +20,7 @@ fn credential(name: &str) -> Result<keyring::Entry> {
     Ok(keyring::Entry::new("com.geminix.desktop", name)?)
 }
 struct App {
+    host: mcp::host::Host,
     db: Arc<Store>,
     cancel: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     bridge: Mutex<Option<mcp::Running>>,
@@ -67,7 +68,7 @@ async fn execute(
     let start = Instant::now();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let t = s(&action, "tool");
-    let shell = matches!(t, "shell" | "run_command");
+    let shell = matches!(t, "shell" | "run_command" | "external");
     let read = matches!(t, "read_file" | "list_dir" | "glob_files" | "grep_search");
     let approved = (read && state.db.get("settings")["autoRead"] == true)
         || action["reviewed"] == true
@@ -76,7 +77,11 @@ async fn execute(
         if shell {
             *state.cancel.lock().unwrap() = Some(tx)
         }
-        tools::run(&state.db, &action, Some(channel), rx).await
+        if t == "external" {
+            state.host.execute(&state.db, &action, rx).await
+        } else {
+            tools::run(&state.db, &action, Some(channel), rx).await
+        }
     } else {
         Err(anyhow::anyhow!("Cancelled"))
     };
@@ -116,6 +121,7 @@ async fn control(
 async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<Value> {
     let db = &state.db;
     match op {
+        "profiles" => return state.host.profiles(data).await,
         "threads" | "thread" | "save_thread" => return project::threads(db, op, &data),
         "memories" => {
             return project::memory(db, &json!({"root":data["root"],"tool":"list_memories"}))
@@ -247,6 +253,7 @@ fn main() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage(App {
+                host: mcp::host::Host::new(&dir),
                 db: Arc::new(Store::open(&dir.join("desktop.sqlite"))?),
                 cancel: Mutex::new(None),
                 bridge: Mutex::new(None),

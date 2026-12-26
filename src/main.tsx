@@ -1,3 +1,4 @@
+import type { Profile, Server } from "./core/agent/mcp";
 import { context } from "./core/context";
 import { Memory } from "./Memory";
 import { credential } from "./core/vault";
@@ -142,7 +143,7 @@ export function App() {
     [preview, show] = useState(""),
     [drawer, open] = useState(false),
     [uri, setUri] = useState(""),
-    [servers, register] = useState<string[]>([]),
+    [servers, register] = useState<Server[]>([]),
     [book, choose] = useState<Book>();
   const end = useRef<HTMLDivElement>(null),
     input = useRef<HTMLInputElement>(null);
@@ -229,7 +230,7 @@ export function App() {
   }
   async function submit(
     prompt = draft,
-    external?: string,
+    external?: Profile,
     continuation?: Limit,
   ) {
     if (busy || (!prompt.trim() && !book && !image)) return;
@@ -238,7 +239,7 @@ export function App() {
       type(prompt);
       return;
     }
-    if (book?.title === starters[3]?.title && !image) {
+    if (!external && book?.title === starters[3]?.title && !image) {
       warn("Attach a screenshot before running this playbook.");
       return;
     }
@@ -370,7 +371,7 @@ export function App() {
             },
             retry: (ms) => trace("Rate limit, retry in " + ms / 1000 + "s"),
           },
-          servers,
+          cfg.mcp ? servers : [],
           continuation?.contents,
         );
         write("\n\n");
@@ -381,11 +382,15 @@ export function App() {
           tool: "external",
           root,
           path: ".",
-          server: external,
+          server: external.name,
+          endpoint: external.endpoint,
           method: "",
           content: "{}",
         });
-        register([...servers, external + "\n" + schema]);
+        register((prev) => [
+          ...prev.filter((p) => p.name !== external.name),
+          { ...external, tools: JSON.parse(schema) },
+        ]);
         write("Registered tools" + "\n\n```json\n" + schema + "\n```");
       } else if (book)
         await runBook(book, (p, i) => step(p + "\nUser context: " + prompt, i));
@@ -408,7 +413,7 @@ export function App() {
       } finally {
         setBusy(false);
       }
-      if (book) {
+      if (book && !external) {
         const next = [
           new Date().toISOString() + " · " + book.title + " · " + status,
           ...runs,
@@ -850,6 +855,9 @@ export function App() {
                     uri={uri}
                     setUri={setUri}
                     servers={servers}
+                    forget={(name) =>
+                      register((prev) => prev.filter((p) => p.name !== name))
+                    }
                     register={(x) => void submit("Discover MCP tools", x)}
                   />
                 )}

@@ -9,13 +9,10 @@ use axum::{
     routing::post,
     Json, Router,
 };
-use rmcp::{
-    model::CallToolRequestParams,
-    transport::{StreamableHttpClientTransport, TokioChildProcess},
-    ServiceExt,
-};
+pub mod host;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(test)]
 use std::time::Duration;
 use uuid::Uuid;
 pub struct Running {
@@ -27,44 +24,6 @@ impl Drop for Running {
         self.active.store(false, Ordering::Release);
         self.task.abort();
     }
-}
-pub async fn client(a: &Value) -> Result<String> {
-    let endpoint = s(a, "server");
-    let task = async {
-        let peer = if endpoint.starts_with("https://") {
-            let url = tauri::Url::parse(endpoint)?;
-            ensure!(url.username().is_empty() && url.password().is_none() && url.query().is_none());
-            ().serve(StreamableHttpClientTransport::from_uri(endpoint.to_owned()))
-                .await?
-        } else {
-            ensure!(
-                Path::new(endpoint).is_absolute(),
-                "Expected absolute executable or HTTPS"
-            );
-            let mut cmd = tokio::process::Command::new(dunce::canonicalize(endpoint)?);
-            cmd.env_clear().kill_on_drop(true);
-            ().serve(TokioChildProcess::new(cmd)?).await?
-        };
-        let method = s(a, "method");
-        let result = if method.is_empty() {
-            serde_json::to_string(&peer.list_all_tools().await?)?
-        } else {
-            let args = serde_json::from_str(s(a, "content"))?;
-            serde_json::to_string(
-                &peer
-                    .call_tool(CallToolRequestParams {
-                        name: method.to_owned().into(),
-                        arguments: Some(args),
-                        meta: None,
-                        task: None,
-                    })
-                    .await?,
-            )?
-        };
-        peer.cancel().await?;
-        Ok::<_, anyhow::Error>(result)
-    };
-    tokio::time::timeout(Duration::from_secs(45), task).await?
 }
 fn hash(x: &str) -> String {
     format!("{:x}", Sha256::digest(x))

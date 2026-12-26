@@ -1,3 +1,4 @@
+import type { Profile, Server } from "./core/agent/mcp";
 import { fallback, changeKey } from "./core/vault";
 import React, { useState, useEffect } from "react";
 import { QRCodeSVG } from "qrcode.react";
@@ -353,16 +354,55 @@ export function Bridge({
   uri,
   setUri,
   register,
+  forget,
   servers,
 }: {
   root: string;
   uri: string;
   setUri: (s: string) => void;
-  register: (s: string) => void;
-  servers: string[];
+  register: (s: Profile) => void;
+  forget: (name: string) => void;
+  servers: Server[];
 }) {
   const [flags, set] = useState<Record<string, boolean>>({ readonly: true }),
-    [server, input] = useState("");
+    [profiles, setProfiles] = useState<Profile[]>([]),
+    [connected, status] = useState<Record<string, number>>({}),
+    [editing, edit] = useState(""),
+    [name, label] = useState(""),
+    [server, input] = useState(""),
+    [error, warn] = useState("");
+  type State = { profiles: Profile[]; connected: Record<string, number> };
+  function apply(x: State) {
+    setProfiles(x.profiles);
+    status(x.connected);
+    warn("");
+  }
+  useEffect(() => {
+    let active = true;
+    const refresh = () =>
+      control<State>("profiles")
+        .then((v) => {
+          if (active) apply(v);
+        })
+        .catch((e) => warn(String(e)));
+    void refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+  async function save(list: Profile[], changed: string) {
+    try {
+      apply(await control<State>("profiles", list));
+      forget(changed);
+      input("");
+      label("");
+      edit("");
+    } catch (e) {
+      warn(String(e));
+    }
+  }
   return (
     <>
       <h2>Mobile Bridge & MCP</h2>
@@ -427,25 +467,105 @@ export function Bridge({
       <article>
         <h3>External tools</h3>
         <p>
-          Use a trusted standalone executable or HTTPS MCP endpoint without
-          credentials. Registration lasts for this session.
+          Connect a trusted standalone executable or HTTPS endpoint. Servers run
+          with your OS privileges. Keep credentials out of profiles.
         </p>
-        <input
-          placeholder="Absolute path or https://"
-          value={server}
-          onChange={(e) => input(e.target.value)}
-        />
-        <button
-          disabled={!server.trim()}
-          onClick={() => register(server.trim())}
-        >
-          Review discovery
-        </button>
-        {servers.map((x) => (
-          <details key={x}>
-            <summary>{x.split("\n")[0]}</summary>
-            <pre>{x}</pre>
-          </details>
+        <div className="row">
+          <input
+            placeholder="Profile name"
+            value={name}
+            onChange={(e) => label(e.target.value)}
+          />
+          <input
+            placeholder="Absolute path or https://"
+            value={server}
+            onChange={(e) => input(e.target.value)}
+          />
+          <button
+            disabled={!server.trim() || !name.trim()}
+            onClick={() =>
+              void save(
+                [
+                  ...profiles.filter((p) => p.name !== editing),
+                  { name: name.trim(), endpoint: server.trim(), enabled: true },
+                ],
+                editing,
+              )
+            }
+          >
+            {editing ? "Save profile" : "Add profile"}
+          </button>
+          {editing && (
+            <button
+              onClick={() => {
+                edit("");
+                input("");
+                label("");
+              }}
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {profiles.map((p) => (
+          <article key={p.name}>
+            <strong>
+              {p.name} ·{" "}
+              {!p.enabled
+                ? "Disabled"
+                : connected[p.name] === undefined
+                  ? "Disconnected"
+                  : "Connected · " + connected[p.name] + " tools"}
+            </strong>
+            <p>{p.endpoint}</p>
+            <div className="row">
+              <button
+                onClick={() => {
+                  edit(p.name);
+                  input(p.endpoint);
+                  label(p.name);
+                }}
+              >
+                Edit
+              </button>
+              <button
+                onClick={() =>
+                  void save(
+                    profiles.map((v) =>
+                      v === p ? { ...p, enabled: !p.enabled } : v,
+                    ),
+                    p.name,
+                  )
+                }
+              >
+                {p.enabled ? "Disable" : "Enable"}
+              </button>
+              {p.enabled && (
+                <button onClick={() => register(p)}>
+                  {connected[p.name] === undefined ? "Connect" : "Restart"}
+                </button>
+              )}
+              <button
+                onClick={() =>
+                  void save(
+                    profiles.filter((v) => v !== p),
+                    p.name,
+                  )
+                }
+              >
+                Remove
+              </button>
+            </div>
+            {servers
+              .find((s) => s.name === p.name)
+              ?.tools.map((t) => (
+                <details key={t.name}>
+                  <summary>{t.name}</summary>
+                  <pre>{JSON.stringify(t, null, 2)}</pre>
+                </details>
+              ))}
+          </article>
         ))}
       </article>
     </>

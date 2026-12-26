@@ -230,7 +230,7 @@ pub async fn run(
             open::that(u.as_str())?;
             return Ok("Opened".into());
         }
-        "external" => return mcp::client(a).await,
+
         _ => (),
     }
     let root = s(a, "root");
