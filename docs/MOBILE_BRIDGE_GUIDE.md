@@ -25,4 +25,4 @@ Keep loopback binding. Use Tailscale with device ACLs and a private HTTPS revers
 
 ## External MCP
 
-Enter an absolute, standalone stdio executable path without arguments or an HTTPS Streamable HTTP endpoint supporting JSON or SSE. Do not enter credentials. In live mode approve discovery, then ask Gemini to use a discovered method. Each invocation reconnects and requires review. Sandbox returns synthetic discovery. Legacy split-endpoint SSE servers and OAuth onboarding are outside this build.
+Enter an absolute, standalone stdio executable path with optional non-secret arguments or an HTTPS Streamable HTTP endpoint supporting JSON or SSE. Do not enter credentials. In live mode approve discovery, then ask Gemini to use a discovered method. The connection remains open until disabled, restarted, disconnected or closed. Review each invocation separately. Legacy split-endpoint SSE servers and OAuth onboarding are outside this build.
