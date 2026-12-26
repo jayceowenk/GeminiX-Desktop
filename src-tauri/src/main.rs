@@ -145,6 +145,15 @@ async fn control(
 async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<Value> {
     let db = &state.db;
     match op {
+        "billing_offer_dismissed" => {
+            if data == true {
+                db.0.lock().unwrap().execute(
+                    "INSERT OR REPLACE INTO state VALUES('billing_offer_2027_dismissed','true')",
+                    [],
+                )?;
+            }
+            return Ok(json!(db.get("billing_offer_2027_dismissed") == true));
+        }
         "profiles" => return state.host.profiles(data).await,
         "threads" | "thread" | "save_thread" => return project::threads(db, op, &data),
         "memories" => {
@@ -213,6 +222,43 @@ async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<
                 "INSERT OR REPLACE INTO state VALUES(?,?)",
                 [op, &data.to_string()],
             )?;
+        }
+        "account_vault" => {
+            let entry = credential("privacy-relay-account")?;
+            if data.is_null() {
+                return match entry.get_password() {
+                    Ok(value) => Ok(serde_json::from_str(&value)?),
+                    Err(keyring::Error::NoEntry) => Ok(Value::Null),
+                    Err(error) => Err(error.into()),
+                };
+            }
+            if data == false {
+                match entry.delete_credential() {
+                    Ok(()) | Err(keyring::Error::NoEntry) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            } else {
+                let encoded = data.to_string();
+                ensure!(
+                    data.is_object() && encoded.len() < 2200,
+                    "Invalid account credential"
+                );
+                entry.set_password(&encoded)?;
+            }
+        }
+        "billing_open" => {
+            let url = tauri::Url::parse(data.as_str().context("Missing Stripe URL")?)?;
+            ensure!(
+                url.scheme() == "https"
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && matches!(
+                        url.host_str(),
+                        Some("checkout.stripe.com" | "billing.stripe.com")
+                    ),
+                "Expected a Stripe payment or billing URL"
+            );
+            open::that(url.as_str())?;
         }
         "key" => {
             let e = credential("gemini")?;

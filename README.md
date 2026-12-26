@@ -78,3 +78,7 @@ npm run tauri build -- --no-bundle
 ```
 
 For platform bundles run `npm run tauri build` on each target OS. Outputs land under `src-tauri/target/release/bundle`. See the [Windows verification report](docs/VERIFICATION.md) and [release checklist](docs/RELEASE.md) for signatures, platform credentials and update verification. Verify each installer and perform real-account smoke tests before publishing. Apache-2.0. See [Contributing](CONTRIBUTING.md).
+
+## Optional accounts and billing
+
+Run the companion server to enable Privacy Token packs, monthly relay plans and Stripe Checkout. BYOK still works without an account. See [Billing setup](BILLING_SETUP.md).

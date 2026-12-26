@@ -60,7 +60,7 @@ export function Preferences({
             </button>
           )}
           {workspace}
-          <h3>Gemini</h3>
+          <h3>Gemini BYOK</h3>
           <p>
             {hasKey
               ? "Key available for this session."

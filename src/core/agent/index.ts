@@ -97,6 +97,8 @@ export function explain(error: unknown) {
     /api.key.invalid/i.test(String(error))
   )
     return "Gemini refused access. Check your key and model in Settings.";
+  if (status === 402)
+    return "Insufficient relay balance. Open Billing to top up or switch to BYOK.";
   if (status === 429)
     return "Rate limit reached after retries. Wait a minute or check your quota.";
   if (error instanceof Limit) return error.message;
@@ -163,10 +165,16 @@ export async function live(
   h: Hooks,
   servers: Server[],
   resume?: Content[],
+  relayBase?: string,
 ) {
   const { GoogleGenAI, Type } = await import("@google/genai");
   const mcp = discover(servers);
-  const ai = new GoogleGenAI({ apiKey: key });
+  const ai = new GoogleGenAI({
+    apiKey: key,
+    ...(relayBase
+      ? { httpOptions: { baseUrl: relayBase }, apiVersion: "v1beta" }
+      : {}),
+  });
   const parts: Part[] = [{ text: prompt }];
   if (image) parts.push({ inlineData: image });
   const contents: Content[] = resume ?? [...history, { role: "user", parts }];

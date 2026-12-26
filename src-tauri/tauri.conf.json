@@ -31,7 +31,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://generativelanguage.googleapis.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'"
+      "csp": "default-src 'self'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://generativelanguage.googleapis.com http://127.0.0.1:8787; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src http://127.0.0.1:8787"
     }
   },
   "bundle": {

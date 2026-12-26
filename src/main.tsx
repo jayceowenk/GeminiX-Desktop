@@ -1,3 +1,11 @@
+import { TOKEN_INFO } from "./config/pricing";
+import { Commerce, Promo } from "./features/billing/Billing";
+import {
+  useAccount,
+  relayBase,
+  relayCredential,
+  refreshInfo,
+} from "./features/billing/account";
 import type { Profile, Server } from "./core/agent/mcp";
 import { context } from "./core/context";
 import { Memory } from "./Memory";
@@ -24,6 +32,7 @@ import {
   FileCode2,
   GitBranch,
   ShieldCheck,
+  Wallet,
   ArrowUpRight,
   Orbit,
 } from "lucide-react";
@@ -85,6 +94,8 @@ const nav = [
   "Audit Log",
   "Settings",
   "Memory",
+  "Account",
+  "Billing",
 ];
 const icons = [
   SquareTerminal,
@@ -94,9 +105,12 @@ const icons = [
   ScrollText,
   Settings2,
   Layers,
+  ShieldCheck,
+  Wallet,
 ];
 const suggestions = ["Brief this project", "Propose a patch", "Review git log"];
 export function App() {
+  const account = useAccount();
   type Thread = { id: string; title: string };
   const [threads, setThreads] = useState<Thread[]>([]),
     [thread, chooseThread] = useState(() => crypto.randomUUID() as string);
@@ -263,7 +277,7 @@ export function App() {
       (!prompt.trim() && !book && !image)
     )
       return;
-    if (!key && !external) {
+    if (!key && !account.relay && !external) {
       go(5);
       type(prompt);
       return;
@@ -273,6 +287,7 @@ export function App() {
       return;
     }
     go(0);
+    const relayKey = relayCredential();
     const controller = new AbortController();
     abort.current = controller;
     const signal = controller.signal;
@@ -385,7 +400,7 @@ export function App() {
         }
         const before = turn.text.length;
         await live(
-          await credential(),
+          relayKey ?? (await credential()),
           cfg.model || "gemini-3.8-flash",
           root,
           context(history),
@@ -408,6 +423,7 @@ export function App() {
           },
           cfg.mcp ? servers : [],
           continuation?.contents,
+          relayKey ? relayBase : undefined,
         );
         write("\n\n");
         return turn.text.slice(before);
@@ -450,6 +466,7 @@ export function App() {
       if (!external) type(prompt);
     } finally {
       abort.current = null;
+      if (relayKey) void refreshInfo().catch(() => {});
 
       try {
         await persist([...history, turn]);
@@ -560,7 +577,7 @@ export function App() {
           </select>
         )}
         <small>WORKSPACE</small>
-        {nav.map((x, i) => {
+        {nav.slice(0, 7).map((x, i) => {
           const Icon = icons[i]!;
           return (
             <button
@@ -577,13 +594,32 @@ export function App() {
         <div className="grow" />
         <div className="status">
           <i />
-          {key ? "Gemini live" : "Setup required"}
+          {account.relay
+            ? "Private Relay"
+            : key
+              ? "Gemini live"
+              : "Setup required"}
           <p>{uri ? "Bridge online" : "Bridge offline"}</p>
         </div>
       </aside>
       <main className="flex flex-col flex-1 min-w-0">
         <header>
           <span>{nav[page]}</span>
+          <button disabled={busy || capturing} onClick={() => go(7)}>
+            <ShieldCheck />
+            Account
+          </button>
+          <button
+            disabled={busy || capturing}
+            title={TOKEN_INFO}
+            onClick={() => go(8)}
+          >
+            <Wallet />
+            {account.info
+              ? account.info.wallet.totalBalance.toLocaleString("en-US") +
+                " tokens"
+              : "Billing"}
+          </button>
           <div className="grow" />
           {roots.length ? (
             <select
@@ -608,6 +644,7 @@ export function App() {
           </button>
         </header>
         {alert}
+        {!busy && page === 0 && <Promo open={() => go(8)} />}
         <div className="flex flex-1 min-h-0">
           {page === 0 ? (
             <section
@@ -626,7 +663,7 @@ export function App() {
                       What can I <span>help with?</span>
                     </h1>
                     <p>
-                      {key
+                      {key || account.relay
                         ? "Ask about your workspace or plan a change."
                         : "Add your Gemini key in Settings to begin."}{" "}
                     </p>
@@ -834,7 +871,11 @@ export function App() {
                   <div className="grow" />
                   <small>
                     <Orbit />
-                    {key ? cfg.model || "Gemini" : "Add key"}
+                    {account.relay
+                      ? "Private Relay"
+                      : key
+                        ? cfg.model || "Gemini"
+                        : "Add key"}
                   </small>
                   {busy ? (
                     <button onClick={cancel}>Stop</button>
@@ -930,7 +971,22 @@ export function App() {
                 )}
                 {page === 4 && <Audit />}
                 {page === 6 && <Memory key={root} root={root} />}{" "}
-                {page === 5 && prefs}
+                {page === 5 && (
+                  <>
+                    <div className="row">
+                      <button onClick={() => go(7)}>Account settings</button>
+                      <button onClick={() => go(8)}>Billing</button>
+                    </div>
+                    {prefs}
+                  </>
+                )}
+                {(page === 7 || page === 8) && (
+                  <Commerce
+                    state={account}
+                    view={page === 7 ? "account" : "billing"}
+                    go={(v) => go(v === "account" ? 7 : 8)}
+                  />
+                )}
               </div>
             </section>
           )}

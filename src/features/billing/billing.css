@@ -1,0 +1,143 @@
+.commerce {
+  display: grid;
+  gap: 1rem;
+}
+.billing-status,
+.billing-hero,
+.price-card,
+.billing-modal {
+  background: var(--panel, #141923);
+  border: 1px solid var(--line, #303847);
+  border-radius: 16px;
+  padding: 1.1rem;
+}
+.billing-hero {
+  background:
+    radial-gradient(ellipse at 85% 0%, #e5c17b25, transparent 62%),
+    var(--panel, #141923);
+  border-color: #e5c17b55;
+  position: relative;
+  overflow: hidden;
+}
+.billing-hero h2 {
+  font-size: clamp(1.65rem, 3vw, 2.7rem);
+  margin-block: 0.6rem;
+  color: #f9efd9;
+}
+.trust-bar {
+  color: #e5c17b;
+  font-size: 0.86rem;
+}
+.deal-label,
+.provider-pill {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.28rem 0.55rem;
+  color: #f3d999;
+  background: #e5c17b15;
+  font-size: 0.75rem;
+}
+.provider-pill {
+  color: #91ddff;
+  background: #38bdf814;
+}
+.promo-shimmer {
+  animation: gold-glow 5s ease-in-out infinite alternate;
+}
+@keyframes gold-glow {
+  to {
+    box-shadow: 0 0 17px #e5c17b40;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .promo-shimmer {
+    animation: none;
+  }
+}
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.7rem;
+}
+.price-card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.price-card h3,
+.price-card p {
+  margin: 0;
+}
+.price-card button {
+  margin-top: auto;
+  justify-content: center;
+}
+.price-card.featured {
+  border-color: #e5c17b;
+  box-shadow: 0 0 24px #e5c17b14;
+}
+.price s {
+  font-size: 0.75rem;
+  color: var(--muted, #a7b4ca);
+}
+.price strong {
+  font-size: 1.12rem;
+}
+.billing-segments [aria-pressed="true"] {
+  border-color: #e5c17b;
+  color: #f3d999;
+}
+.balances {
+  display: flex;
+  gap: 1rem;
+  margin: 1rem 0;
+  flex-wrap: wrap;
+}
+.balances div {
+  flex: 1;
+  min-width: 150px;
+  padding: 0.65rem;
+  background: #0b0e14;
+  border-radius: 9px;
+}
+.balances strong {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.35rem;
+}
+.billing-modal {
+  color: #ecf4ff;
+  width: min(94vw, 700px);
+  max-height: 88vh;
+  overflow: auto;
+  margin: auto;
+}
+.billing-modal::backdrop {
+  background: #080912d9;
+}
+.billing-modal form,
+.relay-key {
+  margin: 0.75rem 0;
+}
+.billing-notice,
+.promo-banner {
+  padding: 0.65rem;
+  border: 1px solid #e5c17b55;
+  border-radius: 8px;
+}
+.promo-banner {
+  margin: 0.4rem;
+  color: #f3d999;
+  background: #e5c17b0f;
+}
+.stripe-frame {
+  width: 100%;
+  min-height: 510px;
+  border: 0;
+  background: white;
+  border-radius: 8px;
+  margin: 0.55rem 0;
+}
