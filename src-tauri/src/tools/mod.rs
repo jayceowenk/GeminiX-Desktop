@@ -189,6 +189,7 @@ pub fn capability(t: &str) -> &'static str {
         "clipboard" | "copy" => "clipboard",
         "screen" => "screen",
         "open" | "url" => "launch",
+        "save_memory" | "delete_memory" | "list_memories" | "search_memory" => "memory",
         "external" => "mcp",
         _ => "invalid",
     }
@@ -214,6 +215,9 @@ pub async fn run(
         "Enable this capability in Settings"
     );
     match t {
+        "save_memory" | "delete_memory" | "list_memories" | "search_memory" => {
+            return Ok(project::memory(db, a)?.to_string())
+        }
         "screen" => return capture().await,
         "clipboard" => return Ok(arboard::Clipboard::new()?.get_text()?),
         "copy" => {

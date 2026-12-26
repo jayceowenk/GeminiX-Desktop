@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod db;
 mod mcp;
+mod project;
 mod tools;
 use anyhow::{bail, ensure, Context, Result};
 use db::Store;
@@ -115,6 +116,17 @@ async fn control(
 async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<Value> {
     let db = &state.db;
     match op {
+        "threads" | "thread" | "save_thread" => return project::threads(db, op, &data),
+        "memories" => {
+            return project::memory(db, &json!({"root":data["root"],"tool":"list_memories"}))
+        }
+        "suggest" => {
+            ensure!(db.get("settings")["memory"] == true);
+            return project::memory(
+                db,
+                &json!({"root":data["root"],"query":data["query"],"tool":"search_memory","suggest":true}),
+            );
+        }
         "update" => {
             use tauri_plugin_updater::UpdaterExt;
             let Some(update) = app.updater()?.check().await? else {
@@ -131,7 +143,7 @@ async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<
                 .and_then(|e| Ok(e.get_password()?))
                 .is_ok();
             return Ok(json!({
-            "active":db.get("active"),"locked":db.get("vault").is_object(),"settings":db.get("settings"),"history":db.get("history"),
+            "active":db.get("active"),"locked":db.get("vault").is_object(),"settings":db.get("settings"),
             "books":db.get("books"),"runs":db.get("runs"),
             "roots":db.roots()?,"hasKey":has_key
             }));

@@ -6,7 +6,9 @@ import userEvent from "@testing-library/user-event";
 import { App } from "./main";
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => true,
-  invoke: vi.fn(async () => ({ roots: [] })),
+  invoke: vi.fn(async (_: string, { op }: { op: string }) =>
+    op === "load" ? { roots: [] } : [],
+  ),
   Channel: class {},
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));

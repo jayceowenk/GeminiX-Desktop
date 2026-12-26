@@ -1,3 +1,5 @@
+import { context } from "./core/context";
+import { Memory } from "./Memory";
 import { credential } from "./core/vault";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -80,6 +82,7 @@ const nav = [
   "Mobile Bridge & MCP",
   "Audit Log",
   "Settings",
+  "Memory",
 ];
 const icons = [
   SquareTerminal,
@@ -88,9 +91,36 @@ const icons = [
   Smartphone,
   ScrollText,
   Settings2,
+  Layers,
 ];
 const suggestions = ["Brief this project", "Propose a patch", "Review git log"];
 export function App() {
+  type Thread = { id: string; title: string };
+  const [threads, setThreads] = useState<Thread[]>([]),
+    [thread, chooseThread] = useState(() => crypto.randomUUID() as string);
+  async function persist(turns: Turn[]) {
+    const list = await control<Thread[]>("save_thread", {
+      root,
+      id: thread,
+      title: turns[0]?.prompt.slice(0, 64) ?? "Untitled",
+      turns,
+    });
+    setThreads(list);
+  }
+  async function switchThread(value: string, id?: string) {
+    const turns = id
+      ? await control<Turn[]>("thread", { root: value, id })
+      : [];
+    chooseThread(id ?? crypto.randomUUID());
+    update(turns);
+    grants.current.clear();
+    setResume(undefined);
+    show("");
+    open(false);
+    type("");
+    choose(undefined);
+    attach(undefined);
+  }
   const grants = useRef(new Set<string>());
   const abort = useRef<AbortController | null>(null);
   const [locked, setLocked] = useState(false),
@@ -120,6 +150,9 @@ export function App() {
     await control("active", value);
     grants.current.clear();
     select(value);
+    const list = await control<Thread[]>("threads", { root: value });
+    setThreads(list);
+    await switchThread(value, list[0]?.id);
     setResume(undefined);
     show("");
     open(false);
@@ -135,7 +168,7 @@ export function App() {
     const v = await control<Snapshot>("load");
     configure(v.settings ?? {});
     setKey(!!v.hasKey);
-    update(v.history ?? []);
+
     setRoots(v.roots);
     setLocked(!!v.locked);
     await activate(
@@ -319,16 +352,17 @@ export function App() {
           await credential(),
           cfg.model || "gemini-3.8-flash",
           root,
-          history.slice(-5).flatMap((t) => [
-            { role: "user", parts: [{ text: t.prompt }] },
-            { role: "model", parts: [{ text: t.text }] },
-          ]),
+          context(history),
           p,
           image,
           {
             call,
             write,
             signal,
+            memories:
+              cfg.memory && root
+                ? await control("suggest", { root, query: p })
+                : [],
             parallel: cfg.autoRead,
             thought: (v) => {
               turn.thoughts = (turn.thoughts ?? "") + v;
@@ -368,8 +402,12 @@ export function App() {
       type(prompt);
     } finally {
       abort.current = null;
-      setBusy(false);
-      void control("history", [...history, turn]);
+
+      try {
+        await persist([...history, turn]);
+      } finally {
+        setBusy(false);
+      }
       if (book) {
         const next = [
           new Date().toISOString() + " · " + book.title + " · " + status,
@@ -437,7 +475,7 @@ export function App() {
             grants.current.clear();
             setResume(undefined);
             update([]);
-            void control("history", []);
+            void switchThread(root);
             go(0);
             type("");
             choose(undefined);
@@ -449,6 +487,25 @@ export function App() {
           <Plus />
           New chat
         </button>
+        {threads.length > 0 && (
+          <select
+            aria-label="Chat history"
+            disabled={busy}
+            value={thread}
+            onChange={(e) => void switchThread(root, e.target.value)}
+          >
+            <option disabled value={thread}>
+              Chat history
+            </option>
+            {threads
+              .filter((t) => t.id !== thread)
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+          </select>
+        )}
         <small>WORKSPACE</small>
         {nav.map((x, i) => {
           const Icon = icons[i]!;
@@ -593,7 +650,7 @@ export function App() {
                                   );
                                   edit.undone = true;
                                   update([...history]);
-                                  await control("history", history);
+                                  await persist(history);
                                 }}
                               >
                                 {edit.undone ? "Reverted" : "Undo"}
@@ -724,8 +781,8 @@ export function App() {
                 </div>
               </div>
               <footer>
-                <ShieldCheck />
-                Changes require your approval
+                <ShieldCheck />~{Math.ceil(JSON.stringify(history).length / 4)}{" "}
+                tokens in thread · Changes require approval
               </footer>
             </section>
           ) : (
@@ -797,7 +854,7 @@ export function App() {
                   />
                 )}
                 {page === 4 && <Audit />}
-                {page === 5 && prefs}
+                {page === 6 && <Memory root={root} />} {page === 5 && prefs}
               </div>
             </section>
           )}

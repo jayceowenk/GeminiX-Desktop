@@ -21,6 +21,7 @@ export async function execute(action: Action, append: (line: string) => void) {
   return invoke<string>("execute", { action, channel });
 }
 export const permissions = {
+  memory: "Project memory",
   files: "Read & search files",
   writes: "Create, patch & move",
   terminal: "Terminal",
