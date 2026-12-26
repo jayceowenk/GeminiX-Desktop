@@ -67,6 +67,7 @@ type Turn = {
   trace: string[];
 };
 type Snapshot = {
+  shortcutFailed?: boolean;
   settings?: Settings;
   history?: Turn[];
   books?: Book[];
@@ -167,6 +168,10 @@ export function App() {
   async function load() {
     warn("");
     const v = await control<Snapshot>("load");
+    if (v.shortcutFailed)
+      warn(
+        "Spotlight shortcut unavailable. Choose a different shortcut in Settings. You can still open GeminiX from the tray.",
+      );
     configure(v.settings ?? {});
     setKey(!!v.hasKey);
 
@@ -215,25 +220,42 @@ export function App() {
       attach({ mimeType: f.type, data: String(reader.result).split(",")[1]! });
     reader.readAsDataURL(f);
   }
-  async function local(tool: string) {
-    const output = await execute(
-      {
-        tool,
-        root,
-        path: ".",
-        content: tool === "copy" ? history.at(-1)?.text : undefined,
-      },
-      () => {},
-    );
-    if (tool === "screen") attach({ mimeType: "image/png", data: output });
-    if (tool === "clipboard") type(output);
+  const [capturing, capture] = useState(false);
+  async function local(tool: string, window = false) {
+    try {
+      if (tool === "screen") {
+        capture(true);
+        warn("");
+      }
+      const output = await execute(
+        {
+          tool,
+          root,
+          path: ".",
+          window,
+          content: tool === "copy" ? history.at(-1)?.text : undefined,
+        },
+        () => {},
+      );
+      if (tool === "screen") attach({ mimeType: "image/png", data: output });
+      if (tool === "clipboard") type(output);
+    } catch (e) {
+      warn(
+        String(e) +
+          (tool === "screen"
+            ? " Enable Capture screen in Settings. On macOS allow Screen Recording, on Linux allow the screenshot portal. On Windows keep the window visible on your primary display."
+            : ""),
+      );
+    } finally {
+      if (tool === "screen") capture(false);
+    }
   }
   async function submit(
     prompt = draft,
     external?: Profile,
     continuation?: Limit,
   ) {
-    if (busy || (!prompt.trim() && !book && !image)) return;
+    if (busy || capturing || (!prompt.trim() && !book && !image)) return;
     if (!key && !external) {
       go(5);
       type(prompt);
@@ -449,6 +471,7 @@ export function App() {
         }
         await control("settings", v);
         configure(v);
+        warn("");
       }}
     />
   );
@@ -691,13 +714,20 @@ export function App() {
                     <X />
                   </button>
                 )}
+                {capturing && (
+                  <p>
+                    Choose the window or switch to it within three seconds on
+                    Windows. Review the result before sending.
+                  </p>
+                )}
                 {image && (
                   <button
                     aria-label="Remove image"
                     onClick={() => attach(undefined)}
                   >
                     <img
-                      className="h-12"
+                      alt="Attached image preview"
+                      className="max-h-36 max-w-full"
                       src={"data:" + image.mimeType + ";base64," + image.data}
                     />
                     <X />
@@ -748,10 +778,18 @@ export function App() {
                   {native && (
                     <>
                       <button
-                        aria-label="Take screenshot"
+                        disabled={busy || capturing}
                         onClick={() => void local("screen")}
                       >
                         <Camera />
+                        Attach Screen
+                      </button>
+                      <button
+                        disabled={busy || capturing}
+                        title="On Windows, switch to the desired window within three seconds after approval. Overlapping content may appear."
+                        onClick={() => void local("screen", true)}
+                      >
+                        Active Window
                       </button>
                       <button
                         aria-label="Read clipboard"
@@ -777,7 +815,9 @@ export function App() {
                     <button
                       className="send"
                       aria-label="Send"
-                      disabled={busy || (!draft.trim() && !image && !book)}
+                      disabled={
+                        busy || capturing || (!draft.trim() && !image && !book)
+                      }
                       onClick={() => void submit()}
                     >
                       <ArrowUp />

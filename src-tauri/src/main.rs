@@ -19,7 +19,31 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 fn credential(name: &str) -> Result<keyring::Entry> {
     Ok(keyring::Entry::new("com.geminix.desktop", name)?)
 }
+fn shortcut(cfg: &Value) -> &str {
+    cfg["shortcut"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("CommandOrControl+Shift+G")
+}
+fn bind(app: &AppHandle, cfg: &Value, old: &str) -> Result<()> {
+    let next = shortcut(cfg);
+    if next == old {
+        return Ok(());
+    }
+    ensure!(
+        next.contains('+'),
+        "Include a modifier like Control or Command"
+    );
+    app.global_shortcut()
+        .register(next)
+        .context("Shortcut unavailable. Choose a different key combination in Settings.")?;
+    if !old.is_empty() {
+        let _ = app.global_shortcut().unregister(old);
+    }
+    Ok(())
+}
 struct App {
+    shortcut_failed: Mutex<bool>,
     host: mcp::host::Host,
     db: Arc<Store>,
     cancel: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
@@ -149,12 +173,22 @@ async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<
                 .and_then(|e| Ok(e.get_password()?))
                 .is_ok();
             return Ok(json!({
-            "active":db.get("active"),"locked":db.get("vault").is_object(),"settings":db.get("settings"),
+            "shortcutFailed":*state.shortcut_failed.lock().unwrap(),"active":db.get("active"),"locked":db.get("vault").is_object(),"settings":db.get("settings"),
             "books":db.get("books"),"runs":db.get("runs"),
             "roots":db.roots()?,"hasKey":has_key
             }));
         }
         "settings" | "history" | "runs" | "books" => {
+            if op == "settings" {
+                let current = db.get("settings");
+                let mut failed = state.shortcut_failed.lock().unwrap();
+                if data["shortcut"] != current["shortcut"]
+                    || (*failed && data["shortcut"].is_string())
+                {
+                    bind(&app, &data, if *failed { "" } else { shortcut(&current) })?;
+                    *failed = false;
+                }
+            }
             db.0.lock().unwrap().execute(
                 "INSERT OR REPLACE INTO state VALUES(?,?)",
                 [op, &data.to_string()],
@@ -252,15 +286,15 @@ fn main() {
             }
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            let db = Arc::new(Store::open(&dir.join("desktop.sqlite"))?);
+            let failed = bind(app.handle(), &db.get("settings"), "").is_err();
             app.manage(App {
+                shortcut_failed: Mutex::new(failed),
                 host: mcp::host::Host::new(&dir),
-                db: Arc::new(Store::open(&dir.join("desktop.sqlite"))?),
+                db,
                 cancel: Mutex::new(None),
                 bridge: Mutex::new(None),
             });
-            if let Err(e) = app.global_shortcut().register("CommandOrControl+Shift+G") {
-                eprintln!("{e}")
-            }
             tauri::tray::TrayIconBuilder::with_id("status")
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("GeminiX | Local")

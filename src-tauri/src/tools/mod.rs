@@ -146,7 +146,7 @@ fn files(root: &Path, a: &Value) -> Result<String> {
     }
 }
 #[cfg(target_os = "linux")]
-async fn capture() -> Result<String> {
+async fn capture(_window: bool) -> Result<String> {
     use ashpd::desktop::screenshot::Screenshot;
     use base64::Engine;
     let response = Screenshot::request()
@@ -172,9 +172,52 @@ async fn capture() -> Result<String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(png))
 }
 #[cfg(not(target_os = "linux"))]
-async fn capture() -> Result<String> {
+async fn capture(window: bool) -> Result<String> {
     use base64::Engine;
-    let img = screenshots::Screen::from_point(0, 0)?.capture()?;
+    #[cfg(target_os = "macos")]
+    if window {
+        let d = tempfile::tempdir()?;
+        let file = d.path().join("selection.png");
+        let status = tokio::process::Command::new("/usr/sbin/screencapture")
+            .arg("-iW")
+            .arg(&file)
+            .kill_on_drop(true)
+            .status()
+            .await?;
+        ensure!(
+            status.success() && file.is_file(),
+            "Window selection cancelled"
+        );
+        return Ok(base64::engine::general_purpose::STANDARD.encode(tokio::fs::read(file).await?));
+    }
+    let screen = screenshots::Screen::from_point(0, 0)?;
+    #[cfg(windows)]
+    let img = if window {
+        use windows_sys::Win32::{
+            Foundation::RECT,
+            UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect},
+        };
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let mut r = RECT::default();
+        // Only retrieve the bounds of the current foreground window.
+        ensure!(
+            unsafe { GetWindowRect(GetForegroundWindow(), &mut r) } != 0,
+            "No foreground window"
+        );
+        let d = screen.display_info;
+        let right = r.right.min((d.width as f32 * d.scale_factor) as i32);
+        let bottom = r.bottom.min((d.height as f32 * d.scale_factor) as i32);
+        let (x, y) = (r.left.max(0), r.top.max(0));
+        ensure!(
+            right > x && bottom > y,
+            "Move the window to your primary screen"
+        );
+        screen.capture_area_ignore_area_check(x, y, (right - x) as u32, (bottom - y) as u32)?
+    } else {
+        screen.capture()?
+    };
+    #[cfg(not(windows))]
+    let img = screen.capture()?;
     let mut buf = std::io::Cursor::new(Vec::new());
     img.write_to(&mut buf, screenshots::image::ImageFormat::Png)?;
     Ok(base64::engine::general_purpose::STANDARD.encode(buf.into_inner()))
@@ -218,7 +261,7 @@ pub async fn run(
         "save_memory" | "delete_memory" | "list_memories" | "search_memory" => {
             return Ok(project::memory(db, a)?.to_string())
         }
-        "screen" => return capture().await,
+        "screen" => return capture(a["window"] == true).await,
         "clipboard" => return Ok(arboard::Clipboard::new()?.get_text()?),
         "copy" => {
             arboard::Clipboard::new()?.set_text(s(a, "content"))?;

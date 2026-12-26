@@ -42,5 +42,7 @@ ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
 [profile.dev]
 debug=0
 incremental=false
+[target.'cfg(windows)'.dependencies]
+windows-sys= {version="0.61",features= ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 

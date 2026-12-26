@@ -5,6 +5,7 @@ export type Action = {
   tool: string;
   root: string;
   path: string;
+  window?: boolean;
   command?: string;
   query?: string;
   content?: string;

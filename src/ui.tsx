@@ -34,6 +34,7 @@ export const permissions = {
 export type Settings = Partial<Record<keyof typeof permissions, boolean>> & {
   accepted?: boolean;
   autoRead?: boolean;
+  shortcut?: string;
   timeout?: number;
   deny?: string;
   model?: string;
@@ -173,8 +174,11 @@ export function Message({ text }: { text: string }) {
 }
 export function Quick() {
   const [text, set] = useState("");
+  const [error, setError] = useState("");
   function submit(value: string) {
-    void invoke("submit", { text: value });
+    void invoke("submit", { text: value }).catch(() =>
+      setError("Unable to open workspace"),
+    );
     set("");
   }
   return (
@@ -182,7 +186,7 @@ export function Quick() {
       <Sparkles />
       <input
         autoFocus
-        placeholder="Ask GeminiX..."
+        placeholder={error || "Ask GeminiX..."}
         value={text}
         onChange={(e) => set(e.target.value)}
         onKeyDown={(e) => {

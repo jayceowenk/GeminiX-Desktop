@@ -144,6 +144,13 @@ export function Preferences({
             </datalist>
           </label>
           <label className="field">
+            Spotlight shortcut
+            <input
+              value={value.shortcut ?? "CommandOrControl+Shift+G"}
+              onChange={(e) => set({ ...value, shortcut: e.target.value })}
+            />
+          </label>
+          <label className="field">
             Terminal timeout in seconds (1 to 120)
             <input
               type="number"
@@ -167,8 +174,25 @@ export function Preferences({
       <button
         className="primary"
         onClick={async () => {
-          await save({ ...value, accepted: true });
-          say("Saved");
+          try {
+            if (
+              !Number.isInteger(value.timeout ?? 30) ||
+              (value.timeout ?? 30) < 1 ||
+              (value.timeout ?? 30) > 120
+            )
+              throw Error("Choose a timeout between 1 and 120 seconds.");
+            await save({
+              ...value,
+              accepted: true,
+              model: value.model?.trim() || "gemini-3.8-flash",
+              shortcut: cfg.accepted
+                ? value.shortcut?.trim() || "CommandOrControl+Shift+G"
+                : value.shortcut,
+            });
+            say("Saved");
+          } catch (e) {
+            say(String(e));
+          }
         }}
       >
         <ShieldCheck />
