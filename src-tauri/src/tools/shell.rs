@@ -23,6 +23,12 @@ fn guard(cmd: &str, extra: &str) -> Result<()> {
                 | "Get-Location"
                 | "Get-ChildItem"
                 | "git log -10 --oneline"
+                | "npm run build"
+                | "npm test"
+                | "npm run typecheck"
+                | "cargo build"
+                | "cargo test"
+                | "cargo check"
         ),
         "Command outside reviewed set"
     );
@@ -34,21 +40,40 @@ async fn drain(
     label: &str,
 ) -> Result<String> {
     let mut buf = [0; 2048];
-    let mut out = String::new();
+    let mut head = Vec::new();
+    let mut tail = std::collections::VecDeque::new();
+    let mut total = 0;
     loop {
         let n = stream.read(&mut buf).await?;
         if n == 0 {
             break;
         }
-        if out.len() < 65536 {
-            let line = format!("{label}{}", String::from_utf8_lossy(&buf[..n]));
+        if total < 65536 {
             if let Some(c) = ch {
-                c.send(line.clone())?
+                c.send(format!("{label}{}", String::from_utf8_lossy(&buf[..n])))?
             }
-            out.push_str(&line)
+        }
+        total += n;
+        let split = (8192usize - head.len()).min(n);
+        head.extend_from_slice(&buf[..split]);
+        tail.extend(&buf[split..n]);
+        if tail.len() > 8192 {
+            tail.drain(..tail.len() - 8192);
         }
     }
-    Ok(out)
+    if total == 0 {
+        return Ok(String::new());
+    }
+    Ok(format!(
+        "{label}{}{}{}",
+        String::from_utf8_lossy(&head),
+        if total > 16384 {
+            "\n[output truncated]\n"
+        } else {
+            ""
+        },
+        String::from_utf8_lossy(tail.make_contiguous())
+    ))
 }
 pub async fn run(
     cwd: PathBuf,
@@ -59,7 +84,31 @@ pub async fn run(
 ) -> Result<String> {
     let cmd = s(a, "command");
     guard(cmd, s(&cfg, "deny"))?;
-    let mut c = if cmd.starts_with("git ") {
+    let build = cmd.starts_with("npm ") || cmd.starts_with("cargo ");
+    let mut c = if build {
+        ensure!(
+            s(a, "tool") == "run_command",
+            "Build requires desktop approval"
+        );
+        let mut words = cmd.split_ascii_whitespace();
+        let tool = words.next().unwrap();
+        let bin = if cfg!(windows) && tool == "npm" {
+            "npm.cmd"
+        } else if cfg!(windows) {
+            "cargo.exe"
+        } else {
+            tool
+        };
+        let path = std::env::var_os("PATH").context("Missing PATH")?;
+        let exe = std::env::split_paths(&path)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join(bin))
+            .find(|p| p.is_file())
+            .context("Install the requested tool and restart GeminiX")?;
+        let mut c = tokio::process::Command::new(exe);
+        c.args(words);
+        c
+    } else if cmd.starts_with("git ") {
         let git = cwd.join(".git");
         ensure!(
             git.is_dir() && dunce::canonicalize(&git)? == git,
@@ -122,6 +171,24 @@ pub async fn run(
         .env("PATH", r"C:\Windows\System32;C:\Windows")
         .env("TEMP", std::env::temp_dir())
         .env("TMP", std::env::temp_dir());
+    if build {
+        for k in [
+            "PATH",
+            "HOME",
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "CARGO_HOME",
+            "RUSTUP_HOME",
+            "SystemDrive",
+            "ComSpec",
+            "PATHEXT",
+        ] {
+            if let Some(v) = std::env::var_os(k) {
+                c.env(k, v);
+            }
+        }
+    }
     let mut wrap = CommandWrap::from(c);
     wrap.wrap(KillOnDrop);
     #[cfg(windows)]

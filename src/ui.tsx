@@ -1,3 +1,4 @@
+import { scope } from "./core/agent";
 import React, { useState } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { createPatch } from "diff";
@@ -59,14 +60,9 @@ export function Choices({
   );
 }
 export function Approval({ pending }: { pending: ReturnType<typeof gate> }) {
-  const [editing, edit] = useState(false),
-    [a, set] = useState(pending.action);
-  const diff =
-    a.tool === "create"
-      ? createPatch(a.path, "", a.content ?? "")
-      : a.tool === "move"
-        ? "- " + a.path + "\n+ " + a.to
-        : a.content;
+  const a = pending.action;
+  const [note, setNote] = useState("");
+  const trust = scope(a);
   return (
     <section className="approval">
       <small>AWAITING APPROVAL</small>
@@ -74,57 +70,67 @@ export function Approval({ pending }: { pending: ReturnType<typeof gate> }) {
         {a.tool} · {a.path}
       </h3>
       <code>{a.root}</code>
-      {editing ? (
-        Object.entries(a).map(
-          ([k, v]) =>
-            k !== "tool" &&
-            k !== "root" && (
-              <label className="field" key={k}>
-                {k}
-                <textarea
-                  rows={k === "content" ? 6 : 1}
-                  value={v}
-                  onChange={(e) => set({ ...a, [k]: e.target.value })}
-                />
-              </label>
-            ),
-        )
-      ) : (
+      {a.command && (
         <>
-          <pre>
-            {[a.server, a.method, a.url, a.shell, a.command]
-              .filter(Boolean)
-              .join(" ")}
-          </pre>
-          {diff && (
-            <pre>
-              {diff.split("\n").map((x, i) => (
-                <div
-                  key={i}
-                  className={
-                    x.startsWith("+")
-                      ? "plus"
-                      : x.startsWith("-")
-                        ? "minus"
-                        : ""
-                  }
-                >
-                  {x}
-                </div>
-              ))}
-            </pre>
-          )}
+          <pre>{a.command}</pre>
+          <p>
+            Build scripts run with your OS privileges. Only run trusted
+            projects.
+          </p>
         </>
+      )}
+      {a.diff !== undefined ? (
+        <pre>
+          {a.diff.split("\n").map((line, i) => (
+            <div
+              key={i}
+              className={
+                line.startsWith("+")
+                  ? "plus"
+                  : line.startsWith("-")
+                    ? "minus"
+                    : ""
+              }
+            >
+              {line}
+            </div>
+          ))}
+        </pre>
+      ) : (
+        !a.command && <pre>{JSON.stringify(a, null, 2)}</pre>
+      )}
+      <input
+        value={note}
+        placeholder="Optional denial feedback"
+        onChange={(e) => setNote(e.target.value)}
+      />
+      {trust && (
+        <p>
+          Session scope:{" "}
+          {a.command
+            ? "this exact command in this folder"
+            : a.diff
+              ? "edits to this path"
+              : "reads in this workspace"}
+        </p>
       )}
       <div className="row">
         <button className="primary" onClick={() => pending.decide(a)}>
-          <Check />
-          Approve
+          Approve Once
         </button>
-        <button onClick={() => edit(!editing)}>
-          {editing ? "Preview" : "Edit parameters"}
+        {trust && (
+          <button onClick={() => pending.decide({ ...a, session: true })}>
+            Approve for Session
+          </button>
+        )}
+        <button
+          onClick={() => {
+            pending.note = note;
+            pending.decide(null);
+          }}
+        >
+          Deny
         </button>
-        <button onClick={() => pending.decide(null)}>Cancel</button>
       </div>
     </section>
   );

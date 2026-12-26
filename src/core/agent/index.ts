@@ -11,6 +11,18 @@ export type Action = {
   method?: string;
   shell?: string;
   url?: string;
+  pattern?: string;
+  depth?: number;
+  regex?: boolean;
+  start_line?: number;
+  end_line?: number;
+  unified_diff?: string;
+  edits?: { old: string; new: string }[];
+  proof?: string;
+  diff?: string;
+  session?: boolean;
+  reviewed?: boolean;
+  id?: string;
 };
 export type ImageData = { mimeType: string; data: string };
 export function gate(action: Action) {
@@ -20,6 +32,7 @@ export function gate(action: Action) {
   return {
     action,
     result,
+    note: "",
     decide(value: Action | null) {
       if (!pending) throw Error("Already decided");
       pending = false;
@@ -28,20 +41,29 @@ export function gate(action: Action) {
   };
 }
 export const registry: Record<string, string> = {
-  list: "List folder",
-  search: "Find text in files using query",
-  read: "Read UTF-8 file",
-  create: "Create file with content",
-  patch: "Apply unified diff in content with @@ hunks",
+  list_dir: "List project paths with optional depth",
+  glob_files: "Find files by glob pattern",
+  grep_search: "Find query with line numbers and optional regex",
+  read_file: "Read numbered text lines using start_line and end_line",
+  write_file: "Create or overwrite path with content",
+  apply_patch:
+    "Change path with unified_diff or edits containing unique old and new strings",
+  run_command:
+    "Run command in path: pwd, ls, git log -10 --oneline, npm run build, npm test, npm run typecheck, cargo test, cargo check, cargo build",
   move: "Move file to relative destination to",
-  shell: "Run pwd, ls or git log -10 --oneline",
+
   open: "Open local document or folder",
   url: "Launch HTTPS url",
   external:
     "Call an approved server using method and JSON arguments in content. Empty method lists tools.",
 };
 
-export const readOnly = new Set(["list", "search", "read"]);
+export const readOnly = new Set([
+  "list_dir",
+  "glob_files",
+  "grep_search",
+  "read_file",
+]);
 export type EventKind =
   | "started"
   | "awaiting_approval"
@@ -88,26 +110,29 @@ export function validate(name: string, args: unknown, root: string): Action {
   )
     throw Error("Invalid tool or parameters");
   const v = args as Record<string, unknown>;
-  for (const [k, value] of Object.entries(v))
-    if (
-      !"path query content command to url server method shell"
-        .split(" ")
-        .includes(k) ||
-      typeof value !== "string"
-    )
-      throw Error("Invalid field: " + k);
-  const required: Record<string, string[]> = {
-    read: ["path"],
-    create: ["path", "content"],
-    patch: ["path", "content"],
-    shell: ["command"],
-    move: ["path", "to"],
-    url: ["url"],
-    search: ["query"],
-  };
+  for (const [k, value] of Object.entries(v)) {
+    if (!fields[name]?.includes(k)) throw Error("Unexpected field: " + k);
+    if (numbers.includes(k)) {
+      if (!Number.isSafeInteger(value) || Number(value) < 1)
+        throw Error("Expected positive integer: " + k);
+    } else if (k === "regex") {
+      if (typeof value !== "boolean") throw Error("Expected boolean");
+    } else if (k === "edits") {
+      if (
+        !Array.isArray(value) ||
+        !value.length ||
+        value.some(
+          (e) => typeof e?.old !== "string" || typeof e?.new !== "string",
+        )
+      )
+        throw Error("Invalid edits");
+    } else if (typeof value !== "string") throw Error("Expected string: " + k);
+  }
   for (const k of required[name] ?? [])
     if (v[k] === undefined || (!v[k] && k !== "content"))
       throw Error("Missing " + k);
+  if (name === "apply_patch" && !v.edits && !v.unified_diff)
+    throw Error("Provide edits or unified_diff");
   return { path: ".", ...v, tool: name, root } as Action;
 }
 type Hooks = {
@@ -134,11 +159,6 @@ export async function live(
   const parts: Part[] = [{ text: prompt }];
   if (image) parts.push({ inlineData: image });
   const contents: Content[] = resume ?? [...history, { role: "user", parts }];
-  const properties = Object.fromEntries(
-    "path query content command to url server method shell"
-      .split(" ")
-      .map((k) => [k, { type: Type.STRING }]),
-  );
   const signal = h.signal;
   for (let i = 0; i < 20; i++) {
     const reply: Part[] = [];
@@ -162,7 +182,34 @@ export async function live(
                   ([name, description]) => ({
                     name,
                     description,
-                    parameters: { type: Type.OBJECT, properties },
+                    parameters: {
+                      type: Type.OBJECT,
+                      required: required[name],
+                      properties: Object.fromEntries(
+                        (fields[name] ?? []).map((k) => [
+                          k,
+                          k === "edits"
+                            ? {
+                                type: Type.ARRAY,
+                                items: {
+                                  type: Type.OBJECT,
+                                  properties: {
+                                    old: { type: Type.STRING },
+                                    new: { type: Type.STRING },
+                                  },
+                                  required: ["old", "new"],
+                                },
+                              }
+                            : {
+                                type: numbers.includes(k)
+                                  ? Type.INTEGER
+                                  : k === "regex"
+                                    ? Type.BOOLEAN
+                                    : Type.STRING,
+                              },
+                        ]),
+                      ),
+                    },
                   }),
                 ),
               },
@@ -241,4 +288,37 @@ export async function live(
 }
 function parallelAllowed(h: Hooks) {
   return h.parallel === true;
+}
+const numbers = ["depth", "start_line", "end_line"];
+const fields: Record<string, string[]> = {
+  list_dir: ["path", "depth"],
+  glob_files: ["pattern"],
+  grep_search: ["query", "path", "regex"],
+  read_file: ["path", "start_line", "end_line"],
+  write_file: ["path", "content"],
+  apply_patch: ["path", "edits", "unified_diff"],
+  run_command: ["command", "path"],
+  move: ["path", "to"],
+  open: ["path"],
+  url: ["url"],
+  external: ["server", "method", "content"],
+};
+const required: Record<string, string[]> = {
+  glob_files: ["pattern"],
+  grep_search: ["query"],
+  read_file: ["path"],
+  write_file: ["path", "content"],
+  apply_patch: ["path"],
+  run_command: ["command"],
+  move: ["path", "to"],
+  open: ["path"],
+  url: ["url"],
+};
+export function scope(a: Action) {
+  if (readOnly.has(a.tool)) return JSON.stringify([a.root, "reads"]);
+  if (a.tool === "run_command")
+    return JSON.stringify([a.root, a.path, a.command]);
+  if (["write_file", "apply_patch"].includes(a.tool))
+    return JSON.stringify([a.root, "edit", a.path]);
+  return "";
 }

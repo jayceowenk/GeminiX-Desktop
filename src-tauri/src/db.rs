@@ -8,6 +8,7 @@ impl Store {
         if db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == 0 {
             db.execute_batch(include_str!("../migrations/001.sql"))?
         }
+        db.execute_batch("CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY,root TEXT,path TEXT,original TEXT,digest TEXT);")?;
         Ok(Self(Mutex::new(db)))
     }
     pub fn get(&self, name: &str) -> Value {

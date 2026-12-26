@@ -37,12 +37,12 @@ const run = (
   );
 it("streams, returns validation errors, and groups parallel reads", async () => {
   const read = (id: string) => ({
-    functionCall: { name: "read", args: { path: "a" }, id },
+    functionCall: { name: "read_file", args: { path: "a" }, id },
   });
   send
     .mockResolvedValueOnce(
       stream(
-        { functionCall: { name: "read", args: {} } },
+        { functionCall: { name: "read_file", args: {} } },
         read("a"),
         read("b"),
       ),

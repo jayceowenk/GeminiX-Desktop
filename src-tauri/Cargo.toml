@@ -19,6 +19,8 @@ rusqlite= {version="0.37",features= ["bundled"] }
 keyring= {version="3",features= ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 dunce="1"
 ignore="0.4"
+regex="1"
+globset="0.4"
 diffy="0.4"
 rfd="0.15"
 arboard="3"

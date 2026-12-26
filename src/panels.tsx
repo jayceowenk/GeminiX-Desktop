@@ -3,7 +3,7 @@ import React, { useState, useEffect } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { control, native, Choices, type Settings } from "./ui";
 import { type Book } from "./features/playbooks";
-import { registry } from "./core/agent";
+
 import { Play, Plus, PenLine, Download, ShieldCheck } from "lucide-react";
 export function Preferences({
   locked,
@@ -375,22 +375,30 @@ export function Bridge({
         {!uri ? (
           <>
             <div className="choices">
-              {["lan", "readonly", ...Object.keys(registry).slice(0, 7)].map(
-                (k) => (
-                  <label key={k}>
-                    <input
-                      type="checkbox"
-                      checked={!!flags[k]}
-                      onChange={(e) => set({ ...flags, [k]: e.target.checked })}
-                    />
-                    {k === "lan"
-                      ? "Allow LAN"
-                      : k === "readonly"
-                        ? "Read only"
-                        : k}
-                  </label>
-                ),
-              )}
+              {[
+                "lan",
+                "readonly",
+                "list",
+                "search",
+                "read",
+                "create",
+                "patch",
+                "move",
+                "shell",
+              ].map((k) => (
+                <label key={k}>
+                  <input
+                    type="checkbox"
+                    checked={!!flags[k]}
+                    onChange={(e) => set({ ...flags, [k]: e.target.checked })}
+                  />
+                  {k === "lan"
+                    ? "Allow LAN"
+                    : k === "readonly"
+                      ? "Read only"
+                      : k}
+                </label>
+              ))}
             </div>
             <button
               disabled={!native || !root}

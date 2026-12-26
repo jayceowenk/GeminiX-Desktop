@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Component, PathBuf};
 use tauri::ipc::Channel;
 mod shell;
+pub mod workspace;
 const LIMIT: u64 = 512 * 1024;
 fn resolve(root: &Path, name: &str, new: bool) -> Result<PathBuf> {
     ensure!(
@@ -180,9 +181,11 @@ async fn capture() -> Result<String> {
 }
 pub fn capability(t: &str) -> &'static str {
     match t {
-        "read" | "search" | "list" => "files",
-        "create" | "move" | "patch" => "writes",
-        "shell" => "terminal",
+        "list_dir" | "glob_files" | "grep_search" | "read_file" | "read" | "search" | "list" => {
+            "files"
+        }
+        "write_file" | "apply_patch" | "undo" | "create" | "move" | "patch" => "writes",
+        "run_command" | "shell" => "terminal",
         "clipboard" | "copy" => "clipboard",
         "screen" => "screen",
         "open" | "url" => "launch",
@@ -233,7 +236,16 @@ pub async fn run(
     );
     let canonical = dunce::canonicalize(root)?;
     ensure!(canonical == Path::new(root), "Root changed");
-    if t == "shell" {
+    if matches!(t, "list_dir" | "glob_files" | "grep_search" | "read_file") {
+        return workspace::inspect(&canonical, a);
+    }
+    if matches!(t, "write_file" | "apply_patch") {
+        return workspace::edit(db, a, false);
+    }
+    if t == "undo" {
+        return workspace::undo(db, a);
+    }
+    if matches!(t, "run_command" | "shell") {
         let cwd = resolve(&canonical, s(a, "path"), false)?;
         shell::run(cwd, a, cfg, ch, stop).await
     } else {

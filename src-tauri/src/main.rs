@@ -65,9 +65,12 @@ async fn execute(
     main_only(&window).map_err(|e| e.to_string())?;
     let start = Instant::now();
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let shell = s(&action, "tool") == "shell";
-    let read = matches!(s(&action, "tool"), "read" | "list" | "search");
-    let approved = read && state.db.get("settings")["autoRead"] == true || tools::ask(&action);
+    let t = s(&action, "tool");
+    let shell = matches!(t, "shell" | "run_command");
+    let read = matches!(t, "read_file" | "list_dir" | "glob_files" | "grep_search");
+    let approved = (read && state.db.get("settings")["autoRead"] == true)
+        || action["reviewed"] == true
+        || tools::ask(&action);
     let result = if approved {
         if shell {
             *state.cancel.lock().unwrap() = Some(tx)
@@ -181,6 +184,11 @@ async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<
                 [data.as_str().unwrap_or_default()],
             )?;
             return Ok(json!(db.roots()?));
+        }
+        "preview" => {
+            return Ok(serde_json::from_str(&tools::workspace::edit(
+                db, &data, true,
+            )?)?)
         }
         "audit" => return db.audit(),
         "decision" => db.log(

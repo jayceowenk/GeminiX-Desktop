@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 import { runBook, starters, type Book } from "./features/playbooks";
 import {
+  scope,
+  type ToolEvent,
   Limit,
   explain,
   readOnly,
@@ -48,6 +50,14 @@ import { Preferences, Audit, Books, Bridge } from "./panels";
 import "highlight.js/styles/github-dark.css";
 import "./style.css";
 type Turn = {
+  events?: ToolEvent[];
+  edits?: {
+    id: string;
+    path: string;
+    root: string;
+    diff: string;
+    undone?: boolean;
+  }[];
   thoughts?: string;
   prompt: string;
   text: string;
@@ -81,6 +91,7 @@ const icons = [
 ];
 const suggestions = ["Brief this project", "Propose a patch", "Review git log"];
 export function App() {
+  const grants = useRef(new Set<string>());
   const abort = useRef<AbortController | null>(null);
   const [locked, setLocked] = useState(false),
     [resume, setResume] = useState<Limit>();
@@ -107,6 +118,7 @@ export function App() {
     input = useRef<HTMLInputElement>(null);
   async function activate(value: string) {
     await control("active", value);
+    grants.current.clear();
     select(value);
     setResume(undefined);
     show("");
@@ -225,29 +237,76 @@ export function App() {
     refresh();
     let status = "Completed";
     async function call(action: Action) {
+      const emit = (kind: ToolEvent["kind"], detail: string) => {
+        (turn.events ??= []).push({
+          kind,
+          tool: action.tool,
+          time: Date.now(),
+          detail,
+        });
+        refresh();
+      };
       signal.throwIfAborted();
       trace(action.tool + " " + (action.command ?? action.path));
-      if (!(cfg.autoRead && readOnly.has(action.tool))) {
-        const g = gate(action);
-        ask(g);
-        const result = await g.result;
-        ask(undefined);
-        signal.throwIfAborted();
-        if (!result) {
-          await control("decision", { ...action, decision: "denied" });
-          throw Error("Denied by user");
+      emit("started", action.path);
+      try {
+        if (["write_file", "apply_patch"].includes(action.tool)) {
+          const preview = await control<{ diff: string; proof: string }>(
+            "preview",
+            action,
+          );
+          action = { ...action, ...preview };
         }
-        action = result;
+        signal.throwIfAborted();
+        const grant = scope(action);
+        if (
+          !(cfg.autoRead && readOnly.has(action.tool)) &&
+          !grants.current.has(grant)
+        ) {
+          emit("awaiting_approval", action.command ?? action.path);
+          const g = gate(action);
+          ask(g);
+          const result = await g.result;
+          ask(undefined);
+          signal.throwIfAborted();
+          if (!result) {
+            await control("decision", { ...action, decision: "denied" });
+            throw Error("Denied by user: " + g.note);
+          }
+          action = result;
+          if (grant && result.session) grants.current.add(grant);
+        }
+        const previewText =
+          action.diff ?? action.command ?? action.content ?? "";
+        show(previewText);
+        if (previewText) open(true);
+        const output = await execute({ ...action, reviewed: true }, (line) => {
+          emit(line.startsWith("stderr:") ? "stderr" : "stdout", line);
+          show((x) => x + line);
+        });
+        if (action.diff !== undefined) {
+          const { undo } = JSON.parse(output) as { undo: string };
+          (turn.edits ??= []).push({
+            path: action.path,
+            root: action.root,
+            id: undo,
+            diff: action.diff,
+          });
+        }
+        signal.throwIfAborted();
+        emit("completed", output.slice(-300));
+        trace("Completed " + action.tool);
+        show(previewText + "\n" + output);
+        return output;
+      } catch (e) {
+        emit(
+          signal.aborted || String(e).includes("Denied")
+            ? "cancelled"
+            : "failed",
+          String(e),
+        );
+        throw e;
       }
-      show(action.content ?? action.command ?? "");
-      if (action.command || action.content) open(true);
-      const output = await execute(action, (line) =>
-        show((x) => x + "\n" + line),
-      );
-      signal.throwIfAborted();
-      trace("Completed " + action.tool);
-      show((action.content ?? action.command ?? "") + "\n" + output);
-      return output;
     }
     try {
       const step = async (p: string, i: number) => {
@@ -375,6 +434,8 @@ export function App() {
           className="new"
           disabled={busy}
           onClick={() => {
+            grants.current.clear();
+            setResume(undefined);
             update([]);
             void control("history", []);
             go(0);
@@ -501,6 +562,44 @@ export function App() {
                         )}
                         <div className="markdown">
                           <Message text={t.text} />
+                          {t.events?.length ? (
+                            <details>
+                              <summary>Tool timeline</summary>
+                              {t.events.map((e, j) => (
+                                <pre key={j}>
+                                  {new Date(e.time).toLocaleTimeString()} ·{" "}
+                                  {e.tool} · {e.kind}\n{e.detail}
+                                </pre>
+                              ))}
+                            </details>
+                          ) : null}
+                          {t.edits?.map((edit) => (
+                            <details key={edit.id}>
+                              <summary>{edit.path}</summary>
+                              <pre>{edit.diff}</pre>
+                              <button
+                                disabled={
+                                  busy || edit.undone || root !== edit.root
+                                }
+                                onClick={async () => {
+                                  await execute(
+                                    {
+                                      tool: "undo",
+                                      id: edit.id,
+                                      path: edit.path,
+                                      root,
+                                    },
+                                    () => {},
+                                  );
+                                  edit.undone = true;
+                                  update([...history]);
+                                  await control("history", history);
+                                }}
+                              >
+                                {edit.undone ? "Reverted" : "Undo"}
+                              </button>
+                            </details>
+                          ))}
                         </div>
                       </div>
                     ))}
