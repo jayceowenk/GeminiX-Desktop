@@ -1,3 +1,4 @@
+import { credential } from "./core/vault";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { listen } from "@tauri-apps/api/event";
@@ -24,7 +25,15 @@ import {
   Orbit,
 } from "lucide-react";
 import { runBook, starters, type Book } from "./features/playbooks";
-import { demo, live, gate, type ImageData, type Action } from "./core/agent";
+import {
+  Limit,
+  explain,
+  readOnly,
+  live,
+  gate,
+  type ImageData,
+  type Action,
+} from "./core/agent";
 import {
   Quick,
   Approval,
@@ -38,13 +47,20 @@ import {
 import { Preferences, Audit, Books, Bridge } from "./panels";
 import "highlight.js/styles/github-dark.css";
 import "./style.css";
-type Turn = { prompt: string; text: string; trace: string[] };
+type Turn = {
+  thoughts?: string;
+  prompt: string;
+  text: string;
+  trace: string[];
+};
 type Snapshot = {
   settings?: Settings;
   history?: Turn[];
   books?: Book[];
   runs?: string[];
   roots: string[];
+  active?: string;
+  locked?: boolean;
   hasKey?: boolean;
 };
 const nav = [
@@ -65,7 +81,9 @@ const icons = [
 ];
 const suggestions = ["Brief this project", "Propose a patch", "Review git log"];
 export function App() {
-  const [shellRunning, setShellRunning] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+  const [locked, setLocked] = useState(false),
+    [resume, setResume] = useState<Limit>();
   const [page, go] = useState(0),
     [ready, loaded] = useState(false),
     [cfg, configure] = useState<Settings>({}),
@@ -84,11 +102,22 @@ export function App() {
     [drawer, open] = useState(false),
     [uri, setUri] = useState(""),
     [servers, register] = useState<string[]>([]),
-    [book, choose] = useState<Book>(),
-    [selected, include] = useState<string[]>([]);
+    [book, choose] = useState<Book>();
   const end = useRef<HTMLDivElement>(null),
     input = useRef<HTMLInputElement>(null);
-  const sandbox = !key || !!cfg.demo;
+  async function activate(value: string) {
+    await control("active", value);
+    select(value);
+    setResume(undefined);
+    show("");
+    open(false);
+  }
+  function cancel() {
+    abort.current?.abort();
+    pending?.decide(null);
+    void invoke("cancel");
+  }
+
   async function load() {
     warn("");
     const v = await control<Snapshot>("load");
@@ -96,7 +125,10 @@ export function App() {
     setKey(!!v.hasKey);
     update(v.history ?? []);
     setRoots(v.roots);
-    select(v.roots[0] ?? "");
+    setLocked(!!v.locked);
+    await activate(
+      v.active && v.roots.includes(v.active) ? v.active : (v.roots[0] ?? ""),
+    );
     setBooks(v.books ?? starters);
     setRuns(v.runs ?? []);
     loaded(true);
@@ -124,7 +156,7 @@ export function App() {
   async function add() {
     const next = await control<string[]>("add");
     setRoots(next);
-    select(next.at(-1) ?? "");
+    await activate(next.at(-1) ?? "");
   }
   function file(f?: File) {
     if (!f) return;
@@ -150,13 +182,26 @@ export function App() {
     if (tool === "screen") attach({ mimeType: "image/png", data: output });
     if (tool === "clipboard") type(output);
   }
-  async function submit(prompt = draft, external?: string) {
+  async function submit(
+    prompt = draft,
+    external?: string,
+    continuation?: Limit,
+  ) {
     if (busy || (!prompt.trim() && !book && !image)) return;
-    if (book?.title === starters[3]?.title && !image && !sandbox) {
+    if (!key && !external) {
+      go(5);
+      type(prompt);
+      return;
+    }
+    if (book?.title === starters[3]?.title && !image) {
       warn("Attach a screenshot before running this playbook.");
       return;
     }
     go(0);
+    const controller = new AbortController();
+    abort.current = controller;
+    const signal = controller.signal;
+    setResume(undefined);
     setBusy(true);
     warn("");
     type("");
@@ -180,50 +225,27 @@ export function App() {
     refresh();
     let status = "Completed";
     async function call(action: Action) {
-      const start = Date.now();
+      signal.throwIfAborted();
       trace(action.tool + " " + (action.command ?? action.path));
-      if (!sandbox || !["list", "read", "search"].includes(action.tool)) {
+      if (!(cfg.autoRead && readOnly.has(action.tool))) {
         const g = gate(action);
         ask(g);
         const result = await g.result;
         ask(undefined);
+        signal.throwIfAborted();
         if (!result) {
-          await control("decision", { ...action, decision: "cancelled" });
-          throw Error("Action cancelled");
+          await control("decision", { ...action, decision: "denied" });
+          throw Error("Denied by user");
         }
         action = result;
       }
       show(action.content ?? action.command ?? "");
       if (action.command || action.content) open(true);
-      let output: string;
-      if (sandbox) {
-        await new Promise((r) => setTimeout(r, 350));
-        output =
-          action.tool === "shell"
-            ? "7813a22 Add approval cards\n138fc58 Fix preview focus\nExit 0"
-            : action.tool === "list"
-              ? "src/\npackage.json\nREADME.md"
-              : action.tool === "read"
-                ? '{"name":"starlight","dependencies":{"react":"19"}}'
-                : action.tool === "external"
-                  ? '[{"name":"sample_lookup"}]'
-                  : "Simulation complete";
-        await control("decision", {
-          ...action,
-          decision: "simulated",
-          ms: Date.now() - start,
-          target: action.path,
-        });
-      } else {
-        setShellRunning(action.tool === "shell");
-        try {
-          output = await execute(action, (line) =>
-            show((x) => x + "\n" + line),
-          );
-        } finally {
-          setShellRunning(false);
-        }
-      }
+      const output = await execute(action, (line) =>
+        show((x) => x + "\n" + line),
+      );
+      signal.throwIfAborted();
+      trace("Completed " + action.tool);
       show((action.content ?? action.command ?? "") + "\n" + output);
       return output;
     }
@@ -234,21 +256,30 @@ export function App() {
           write("### Step " + (i + 1) + "\n");
         }
         const before = turn.text.length;
-        if (sandbox) await demo(p, { call, write });
-        else
-          await live(
-            await control<string>("key"),
-            cfg.model || "gemini-2.5-flash",
-            [...new Set([root, ...selected])].filter(Boolean),
-            history.slice(-5).flatMap((t) => [
-              { role: "user", parts: [{ text: t.prompt }] },
-              { role: "model", parts: [{ text: t.text }] },
-            ]),
-            p,
-            image,
-            { call, write },
-            servers,
-          );
+        await live(
+          await credential(),
+          cfg.model || "gemini-3.8-flash",
+          root,
+          history.slice(-5).flatMap((t) => [
+            { role: "user", parts: [{ text: t.prompt }] },
+            { role: "model", parts: [{ text: t.text }] },
+          ]),
+          p,
+          image,
+          {
+            call,
+            write,
+            signal,
+            parallel: cfg.autoRead,
+            thought: (v) => {
+              turn.thoughts = (turn.thoughts ?? "") + v;
+              refresh();
+            },
+            retry: (ms) => trace("Rate limit, retry in " + ms / 1000 + "s"),
+          },
+          servers,
+          continuation?.contents,
+        );
         write("\n\n");
         return turn.text.slice(before);
       };
@@ -261,13 +292,8 @@ export function App() {
           method: "",
           content: "{}",
         });
-        if (!sandbox) register([...servers, external + "\n" + schema]);
-        write(
-          (sandbox ? "Simulated discovery" : "Registered tools") +
-            "\n\n```json\n" +
-            schema +
-            "\n```",
-        );
+        register([...servers, external + "\n" + schema]);
+        write("Registered tools" + "\n\n```json\n" + schema + "\n```");
       } else if (book)
         await runBook(book, (p, i) => step(p + "\nUser context: " + prompt, i));
       else await step(prompt || "Inspect this image", 0);
@@ -275,10 +301,14 @@ export function App() {
       choose(undefined);
     } catch (e) {
       status = "Stopped";
-      warn(String(e));
+      if (e instanceof Limit) setResume(e);
+      warn(
+        signal.aborted ? "Stopped by user" : external ? String(e) : explain(e),
+      );
       write("\n\n*Stopped before completion.*");
       type(prompt);
     } finally {
+      abort.current = null;
       setBusy(false);
       void control("history", [...history, turn]);
       if (book) {
@@ -301,6 +331,12 @@ export function App() {
   );
   const prefs = (
     <Preferences
+      locked={locked}
+      workspace={
+        <button disabled={!!uri} onClick={() => void add()}>
+          Choose workspace
+        </button>
+      }
       cfg={cfg}
       hasKey={key}
       setKey={setKey}
@@ -370,7 +406,7 @@ export function App() {
         <div className="grow" />
         <div className="status">
           <i />
-          {sandbox ? "Sandbox mode" : "Gemini live"}
+          {key ? "Gemini live" : "Setup required"}
           <p>{uri ? "Bridge online" : "Bridge offline"}</p>
         </div>
       </aside>
@@ -383,7 +419,7 @@ export function App() {
               disabled={busy || !!uri}
               aria-label="Active workspace"
               value={root}
-              onChange={(e) => select(e.target.value)}
+              onChange={(e) => void activate(e.target.value)}
             >
               {roots.map((x) => (
                 <option key={x}>{x}</option>
@@ -419,9 +455,9 @@ export function App() {
                       What can I <span>help with?</span>
                     </h1>
                     <p>
-                      {sandbox
-                        ? "Explore the sample project safely. Your files stay untouched."
-                        : "Ask about your workspace or plan a change."}
+                      {key
+                        ? "Ask about your workspace or plan a change."
+                        : "Add your Gemini key in Settings to begin."}{" "}
                     </p>
                     <div className="cards">
                       {suggestions.map((x, i) => {
@@ -457,6 +493,12 @@ export function App() {
                             ))}
                           </details>
                         )}
+                        {t.thoughts && (
+                          <details>
+                            <summary>Thinking summary</summary>
+                            {t.thoughts}
+                          </details>
+                        )}
                         <div className="markdown">
                           <Message text={t.text} />
                         </div>
@@ -467,6 +509,15 @@ export function App() {
                         Working...
                       </p>
                     )}
+                    {resume && (
+                      <button
+                        onClick={() =>
+                          void submit("Continue", undefined, resume)
+                        }
+                      >
+                        Continue
+                      </button>
+                    )}{" "}
                     {pending && <Approval pending={pending} />}
                     <div ref={end} />
                   </div>
@@ -493,6 +544,13 @@ export function App() {
                 )}
                 <textarea
                   disabled={busy}
+                  onPaste={(e) => {
+                    const f = e.clipboardData.files[0];
+                    if (f) {
+                      e.preventDefault();
+                      file(f);
+                    }
+                  }}
                   aria-label="Prompt"
                   placeholder={
                     book
@@ -550,12 +608,10 @@ export function App() {
                   <div className="grow" />
                   <small>
                     <Orbit />
-                    {sandbox ? "Sandbox" : cfg.model || "Gemini"}
+                    {key ? cfg.model || "Gemini" : "Add key"}
                   </small>
-                  {shellRunning ? (
-                    <button onClick={() => void invoke("cancel")}>
-                      Stop shell
-                    </button>
+                  {busy ? (
+                    <button onClick={cancel}>Stop</button>
                   ) : (
                     <button
                       className="send"
@@ -594,8 +650,8 @@ export function App() {
                   <>
                     <h2>Workspaces</h2>
                     <p>
-                      Choose trusted folders. Check additional repositories for
-                      multi-project summaries.
+                      Choose one active folder. Switching folders resets the
+                      session.{" "}
                     </p>
                     {native ? (
                       <button
@@ -611,27 +667,19 @@ export function App() {
                     )}
                     {roots.map((x) => (
                       <article key={x}>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={selected.includes(x)}
-                            onChange={() =>
-                              include(
-                                selected.includes(x)
-                                  ? selected.filter((y) => y !== x)
-                                  : [...selected, x],
-                              )
-                            }
-                          />
+                        <button
+                          disabled={!!uri || x === root}
+                          onClick={() => void activate(x)}
+                        >
+                          {x === root ? "Active · " : "Use · "}
                           {x}
-                        </label>
+                        </button>{" "}
                         <button
                           disabled={!!uri}
                           onClick={async () => {
                             const next = await control<string[]>("remove", x);
                             setRoots(next);
-                            select(next[0] ?? "");
-                            include([]);
+                            await activate(next[0] ?? "");
                           }}
                         >
                           Revoke

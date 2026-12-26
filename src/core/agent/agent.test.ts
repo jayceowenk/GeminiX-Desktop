@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { gate, demo } from "./index";
+import { gate, validate } from "./index";
 import { runBook, starters } from "../../features/playbooks";
 it("waits for one decision and uses edited parameters", async () => {
   const g = gate({ root: "r", path: "a", tool: "create" });
@@ -34,14 +34,7 @@ it("stops on denial", async () => {
   ).rejects.toThrow();
   expect(n).toBe(1);
 });
-it("simulates patch requests", async () => {
-  let diff = "";
-  await demo("fix", {
-    write() {},
-    async call(a) {
-      diff = a.content ?? "";
-      return "";
-    },
-  });
-  expect(diff).toContain("@@");
+it("rejects root injection and missing arguments", () => {
+  expect(() => validate("read", { root: "other" }, "here")).toThrow();
+  expect(() => validate("shell", {}, "here")).toThrow();
 });

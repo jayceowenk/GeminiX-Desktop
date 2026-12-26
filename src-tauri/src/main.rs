@@ -66,7 +66,8 @@ async fn execute(
     let start = Instant::now();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let shell = s(&action, "tool") == "shell";
-    let approved = tools::ask(&action);
+    let read = matches!(s(&action, "tool"), "read" | "list" | "search");
+    let approved = read && state.db.get("settings")["autoRead"] == true || tools::ask(&action);
     let result = if approved {
         if shell {
             *state.cancel.lock().unwrap() = Some(tx)
@@ -127,12 +128,29 @@ async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<
                 .and_then(|e| Ok(e.get_password()?))
                 .is_ok();
             return Ok(json!({
-            "settings":db.get("settings"),"history":db.get("history"),
+            "active":db.get("active"),"locked":db.get("vault").is_object(),"settings":db.get("settings"),"history":db.get("history"),
             "books":db.get("books"),"runs":db.get("runs"),
             "roots":db.roots()?,"hasKey":has_key
             }));
         }
         "settings" | "history" | "runs" | "books" => {
+            db.0.lock().unwrap().execute(
+                "INSERT OR REPLACE INTO state VALUES(?,?)",
+                [op, &data.to_string()],
+            )?;
+        }
+        "active" | "vault" => {
+            if op == "active" {
+                ensure!(
+                    data == ""
+                        || db
+                            .roots()?
+                            .contains(&data.as_str().unwrap_or_default().to_owned()),
+                    "Unapproved root"
+                )
+            } else if data.is_null() {
+                return Ok(db.get("vault"));
+            }
             db.0.lock().unwrap().execute(
                 "INSERT OR REPLACE INTO state VALUES(?,?)",
                 [op, &data.to_string()],

@@ -228,7 +228,7 @@ pub async fn run(
     }
     let root = s(a, "root");
     ensure!(
-        db.roots()?.iter().any(|p| p == root),
+        db.get("active") == root && db.roots()?.iter().any(|p| p == root),
         "Choose an approved workspace"
     );
     let canonical = dunce::canonicalize(root)?;

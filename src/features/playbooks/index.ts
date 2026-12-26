@@ -31,7 +31,7 @@ export const starters: Book[] = [
   {
     title: "Daily Work Summary",
     steps: [
-      "Run git log -10 --oneline in each selected workspace.",
+      "Run git log -10 --oneline in the active workspace.",
       "Group changes by project and draft a short status update.",
     ],
   },

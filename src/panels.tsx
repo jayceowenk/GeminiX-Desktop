@@ -1,3 +1,4 @@
+import { fallback, changeKey } from "./core/vault";
 import React, { useState, useEffect } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { control, native, Choices, type Settings } from "./ui";
@@ -5,11 +6,15 @@ import { type Book } from "./features/playbooks";
 import { registry } from "./core/agent";
 import { Play, Plus, PenLine, Download, ShieldCheck } from "lucide-react";
 export function Preferences({
+  locked,
+  workspace,
   cfg,
   save,
   hasKey,
   setKey,
 }: {
+  locked: boolean;
+  workspace: React.ReactNode;
   cfg: Settings;
   save: (v: Settings) => Promise<void>;
   hasKey: boolean;
@@ -19,6 +24,8 @@ export function Preferences({
     [key, input] = useState(""),
     [checking, setChecking] = useState(false),
     [status, say] = useState("");
+  const [manual, setManual] = useState(locked),
+    [pass, setPass] = useState("");
   return (
     <article>
       <small>LOCAL CONTROL</small>
@@ -27,7 +34,7 @@ export function Preferences({
         Live mode sends prompts, images, recent chat and approved tool results
         to Google. Conversations and actions stay in a local SQLite database.
         Only add trusted folders. External servers can run with your user
-        privileges. Leave permissions off for a simulated session.
+        privileges. Leave permissions off to use chat alone.
       </p>
       <Choices value={value} onChange={set} />
       {cfg.accepted && (
@@ -50,11 +57,12 @@ export function Preferences({
               {checking ? "Checking..." : "Check for updates"}
             </button>
           )}
+          {workspace}
           <h3>Gemini</h3>
           <p>
             {hasKey
-              ? "Key stored in the OS credential store."
-              : "No key configured. Sandbox is active."}
+              ? "Key available for this session."
+              : "No key configured. Add a key to start chatting."}
           </p>
           {native && (
             <div className="row">
@@ -68,7 +76,14 @@ export function Preferences({
               <button
                 disabled={!key.trim() && !hasKey}
                 onClick={async () => {
-                  await control("key", key.trim());
+                  try {
+                    await changeKey(key.trim());
+                    setManual(false);
+                  } catch {
+                    setManual(true);
+                    say("OS credential operation failed.");
+                    return;
+                  }
                   setKey(!!key.trim());
                   input("");
                   say("Credential updated");
@@ -78,20 +93,54 @@ export function Preferences({
               </button>
             </div>
           )}
+          {manual && (
+            <div>
+              <p>
+                Credential store unavailable or locked. Use a passphrase to
+                encrypt locally. Unlock after each restart.
+              </p>
+              <input
+                aria-label="Vault passphrase"
+                type="password"
+                value={pass}
+                onChange={(e) => setPass(e.target.value)}
+              />
+              <button
+                onClick={async () => {
+                  try {
+                    await fallback(pass, key.trim());
+                    input("");
+                    setPass("");
+                    setKey(true);
+                    say("Local vault unlocked");
+                  } catch (e) {
+                    say(String(e));
+                  }
+                }}
+              >
+                {key ? "Encrypt locally" : "Unlock"}
+              </button>
+            </div>
+          )}
           <label>
             <input
               type="checkbox"
-              checked={value.demo ?? false}
-              onChange={(e) => set({ ...value, demo: e.target.checked })}
+              checked={!!value.autoRead}
+              onChange={(e) => set({ ...value, autoRead: e.target.checked })}
             />
-            Force Sandbox
+            Auto-approve workspace reads and send results to Gemini
           </label>
           <label className="field">
             Model
             <input
-              value={value.model ?? "gemini-2.5-flash"}
+              list="models"
+              value={value.model ?? "gemini-3.8-flash"}
               onChange={(e) => set({ ...value, model: e.target.value })}
             />
+            <datalist id="models">
+              <option value="gemini-3.8-flash" />
+              <option value="gemini-2.5-flash" />
+            </datalist>
           </label>
           <label className="field">
             Terminal timeout in seconds (1 to 120)

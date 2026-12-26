@@ -6,21 +6,13 @@ import Markdown from "react-markdown";
 import highlight from "rehype-highlight";
 import { type Action, gate } from "./core/agent";
 export const native = isTauri();
-const memory: Record<string, unknown> = { audit: [] };
 export async function control<T = unknown>(
   op: string,
   data: unknown = null,
 ): Promise<T> {
-  if (native) return invoke<T>("control", { op, data });
-  if (op === "load") return { roots: [], ...memory } as T;
-  if (op === "audit") return memory.audit as T;
-  if (op === "decision")
-    (memory.audit as unknown[]).unshift({
-      ...(data as object),
-      utc: new Date().toISOString(),
-    });
-  else memory[op] = data;
-  return undefined as T;
+  if (!native)
+    throw Error("Open GeminiX Desktop to access the native workspace.");
+  return invoke<T>("control", { op, data });
 }
 export async function execute(action: Action, append: (line: string) => void) {
   const channel = new Channel<string>();
@@ -39,7 +31,7 @@ export const permissions = {
 };
 export type Settings = Partial<Record<keyof typeof permissions, boolean>> & {
   accepted?: boolean;
-  demo?: boolean;
+  autoRead?: boolean;
   timeout?: number;
   deny?: string;
   model?: string;
