@@ -127,7 +127,7 @@ async fn rpc(State(b): State<Bridge>, h: HeaderMap, Json(v): Json<Value>) -> Res
         "initialize" => json!({
         "protocolVersion":"2025-06-18",
         "capabilities":{"tools":{}},
-        "serverInfo":{"name":"GeminiX","version":"0.1.0"}
+        "serverInfo":{"name":"GeminiX","version":env!("CARGO_PKG_VERSION")}
         }),
         "notifications/initialized" => return StatusCode::ACCEPTED.into_response(),
         "bridge/rotate" => json!({"token":token}),

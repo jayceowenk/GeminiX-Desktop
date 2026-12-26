@@ -53,6 +53,20 @@ export function compact(contents: Content[]) {
         !c.parts.some((p) => p.functionResponse),
     );
     if (first < 0 || !contents[first + 1]) break;
-    contents.splice(first + 1, 2);
+    const later = contents
+      .slice(first + 1)
+      .findIndex(
+        (c) =>
+          c.role === "user" &&
+          c.parts?.some((p) => p.text) &&
+          !c.parts.some((p) => p.functionResponse),
+      );
+    if (later >= 0) contents.splice(first, later + 1);
+    else if (
+      contents[first + 1]?.parts?.some((p) => p.functionCall) &&
+      contents[first + 2]?.parts?.some((p) => p.functionResponse)
+    )
+      contents.splice(first + 1, 2);
+    else break;
   }
 }

@@ -180,6 +180,9 @@ async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<
         }
         "settings" | "history" | "runs" | "books" => {
             if op == "settings" {
+                if data["mcp"] != true {
+                    state.host.disconnect().await;
+                }
                 let current = db.get("settings");
                 let mut failed = state.shortcut_failed.lock().unwrap();
                 if data["shortcut"] != current["shortcut"]
@@ -220,15 +223,18 @@ async fn dispatch(app: AppHandle, state: &App, op: &str, data: Value) -> Result<
             }
         }
         "add" => {
-            if let Some(path) = rfd::FileDialog::new().pick_folder() {
+            let selected = if let Some(path) = rfd::FileDialog::new().pick_folder() {
                 let path = dunce::canonicalize(path)?;
                 ensure!(path.parent().is_some(), "Select a subfolder");
                 db.0.lock().unwrap().execute(
                     "INSERT OR IGNORE INTO roots VALUES(?)",
                     [path.to_str().context("Invalid path")?],
                 )?;
-            }
-            return Ok(json!(db.roots()?));
+                Some(path)
+            } else {
+                None
+            };
+            return Ok(json!({"selected":selected,"roots":db.roots()?}));
         }
         "remove" => {
             db.0.lock().unwrap().execute(

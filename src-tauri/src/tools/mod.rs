@@ -286,7 +286,7 @@ pub async fn run(
     if matches!(t, "list_dir" | "glob_files" | "grep_search" | "read_file") {
         return workspace::inspect(&canonical, a);
     }
-    if matches!(t, "write_file" | "apply_patch") {
+    if matches!(t, "write_file" | "apply_patch") || (t == "move" && a["source"] != "Mobile") {
         return workspace::edit(db, a, false);
     }
     if t == "undo" {

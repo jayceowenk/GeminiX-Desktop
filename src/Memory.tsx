@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { control, execute } from "./ui";
 export function Memory({ root }: { root: string }) {
   const [items, set] = useState<{ id: string; body: string }[]>([]),

@@ -1,5 +1,10 @@
 import type { FunctionDeclaration } from "@google/genai";
-export type Profile = { name: string; endpoint: string; enabled: boolean };
+export type Profile = {
+  name: string;
+  endpoint: string;
+  args?: string[];
+  enabled: boolean;
+};
 export type Server = Profile & {
   tools: { name: string; description?: string; inputSchema?: unknown }[];
 };
@@ -44,7 +49,7 @@ export function discover(servers: Server[]) {
   const declarations: FunctionDeclaration[] = [];
   const routes = new Map<
     string,
-    { server: string; endpoint: string; method: string }
+    { server: string; endpoint: string; args?: string[]; method: string }
   >();
   for (const s of servers.filter((p) => p.enabled))
     for (const tool of s.tools) {
@@ -66,6 +71,7 @@ export function discover(servers: Server[]) {
       routes.set(name, {
         server: s.name,
         endpoint: s.endpoint,
+        args: s.args,
         method: tool.name,
       });
     }

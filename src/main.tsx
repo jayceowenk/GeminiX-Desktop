@@ -2,7 +2,7 @@ import type { Profile, Server } from "./core/agent/mcp";
 import { context } from "./core/context";
 import { Memory } from "./Memory";
 import { credential } from "./core/vault";
-import React, { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -186,14 +186,15 @@ export function App() {
   }
   useEffect(() => {
     function failed(e: PromiseRejectionEvent) {
+      e.preventDefault();
       warn(String(e.reason));
     }
     window.addEventListener("unhandledrejection", failed);
-    void load();
+    void load().catch((e) => warn(String(e)));
     const sub = native
       ? listen<string>("prompt", (e) => {
           go(0);
-          type(e.payload);
+          type((d) => (d ? d + "\n" + e.payload : e.payload));
         })
       : undefined;
     return () => {
@@ -205,12 +206,12 @@ export function App() {
     end.current?.scrollIntoView({ block: "end" });
   }, [history, pending, busy]);
   async function add() {
-    const next = await control<string[]>("add");
-    setRoots(next);
-    await activate(next.at(-1) ?? "");
+    const next = await control<{ selected?: string; roots: string[] }>("add");
+    setRoots(next.roots);
+    if (next.selected) await activate(next.selected);
   }
   function file(f?: File) {
-    if (!f) return;
+    if (!f || busy || capturing) return;
     if (!/^image\/(png|jpeg|webp)$/.test(f.type) || f.size > 8e6) {
       warn("Choose a PNG, JPEG or WebP under 8 MB.");
       return;
@@ -255,7 +256,13 @@ export function App() {
     external?: Profile,
     continuation?: Limit,
   ) {
-    if (busy || capturing || (!prompt.trim() && !book && !image)) return;
+    if (
+      abort.current ||
+      busy ||
+      capturing ||
+      (!prompt.trim() && !book && !image)
+    )
+      return;
     if (!key && !external) {
       go(5);
       type(prompt);
@@ -272,7 +279,7 @@ export function App() {
     setResume(undefined);
     setBusy(true);
     warn("");
-    type("");
+    if (!external) type("");
     show("");
     open(false);
     const turn: Turn = {
@@ -304,9 +311,12 @@ export function App() {
       };
       signal.throwIfAborted();
       trace(action.tool + " " + (action.command ?? action.path));
-      emit("started", action.path);
+      emit(
+        "started",
+        action.server ? [action.server, action.method].join("/") : action.path,
+      );
       try {
-        if (["write_file", "apply_patch"].includes(action.tool)) {
+        if (["write_file", "apply_patch", "move"].includes(action.tool)) {
           const preview = await control<{ diff: string; proof: string }>(
             "preview",
             action,
@@ -324,6 +334,8 @@ export function App() {
           ask(g);
           const result = await g.result;
           ask(undefined);
+          if (signal.aborted)
+            await control("decision", { ...action, decision: "cancelled" });
           signal.throwIfAborted();
           if (!result) {
             await control("decision", { ...action, decision: "denied" });
@@ -336,6 +348,7 @@ export function App() {
           action.diff ?? action.command ?? action.content ?? "";
         show(previewText);
         if (previewText) open(true);
+        if (action.tool === "run_command") open(true);
         const output = await execute({ ...action, reviewed: true }, (line) => {
           emit(line.startsWith("stderr:") ? "stderr" : "stdout", line);
           show((x) => x + line);
@@ -350,7 +363,7 @@ export function App() {
           });
         }
         signal.throwIfAborted();
-        emit("completed", output.slice(-300));
+        emit("completed", external ? "Connected" : output.slice(-300));
         trace("Completed " + action.tool);
         show(previewText + "\n" + output);
         return output;
@@ -400,12 +413,14 @@ export function App() {
         return turn.text.slice(before);
       };
       if (external) {
+        register((prev) => prev.filter((p) => p.name !== external.name));
         const schema = await call({
           tool: "external",
           root,
           path: ".",
           server: external.name,
           endpoint: external.endpoint,
+          args: external.args,
           method: "",
           content: "{}",
         });
@@ -413,12 +428,18 @@ export function App() {
           ...prev.filter((p) => p.name !== external.name),
           { ...external, tools: JSON.parse(schema) },
         ]);
-        write("Registered tools" + "\n\n```json\n" + schema + "\n```");
+        write(
+          "Connected to " +
+            external.name +
+            ". Inspect discovered tools in Mobile Bridge & MCP.",
+        );
       } else if (book)
         await runBook(book, (p, i) => step(p + "\nUser context: " + prompt, i));
       else await step(prompt || "Inspect this image", 0);
-      attach(undefined);
-      choose(undefined);
+      if (!external) {
+        attach(undefined);
+        choose(undefined);
+      }
     } catch (e) {
       status = "Stopped";
       if (e instanceof Limit) setResume(e);
@@ -426,12 +447,14 @@ export function App() {
         signal.aborted ? "Stopped by user" : external ? String(e) : explain(e),
       );
       write("\n\n*Stopped before completion.*");
-      type(prompt);
+      if (!external) type(prompt);
     } finally {
       abort.current = null;
 
       try {
         await persist([...history, turn]);
+      } catch (e) {
+        warn("Could not save chat. " + String(e));
       } finally {
         setBusy(false);
       }
@@ -471,6 +494,8 @@ export function App() {
         }
         await control("settings", v);
         configure(v);
+        if (!v.mcp) register([]);
+        grants.current.clear();
         warn("");
       }}
     />
@@ -498,7 +523,7 @@ export function App() {
         </div>
         <button
           className="new"
-          disabled={busy}
+          disabled={busy || capturing}
           onClick={() => {
             grants.current.clear();
             setResume(undefined);
@@ -518,12 +543,12 @@ export function App() {
         {threads.length > 0 && (
           <select
             aria-label="Chat history"
-            disabled={busy}
+            disabled={busy || capturing}
             value={thread}
             onChange={(e) => void switchThread(root, e.target.value)}
           >
             <option disabled value={thread}>
-              Chat history
+              {threads.find((t) => t.id === thread)?.title || "Chat history"}
             </option>
             {threads
               .filter((t) => t.id !== thread)
@@ -541,7 +566,7 @@ export function App() {
             <button
               key={x}
               className={page === i ? "active" : ""}
-              disabled={busy && i !== 0}
+              disabled={(busy || capturing) && i !== 0}
               onClick={() => go(i)}
             >
               <Icon />
@@ -562,7 +587,7 @@ export function App() {
           <div className="grow" />
           {roots.length ? (
             <select
-              disabled={busy || !!uri}
+              disabled={busy || capturing || !!uri}
               aria-label="Active workspace"
               value={root}
               onChange={(e) => void activate(e.target.value)}
@@ -624,7 +649,7 @@ export function App() {
                       <div key={i}>
                         <div className="user">{t.prompt}</div>
                         <div className="assistant">
-                          <img src="/mark.svg" />
+                          <img alt="" src="/mark.svg" />
                           GeminiX
                         </div>
                         {!!t.trace.length && (
@@ -653,7 +678,9 @@ export function App() {
                               {t.events.map((e, j) => (
                                 <pre key={j}>
                                   {new Date(e.time).toLocaleTimeString()} ·{" "}
-                                  {e.tool} · {e.kind}\n{e.detail}
+                                  {e.tool} · {e.kind}
+                                  {"\n"}
+                                  {e.detail}
                                 </pre>
                               ))}
                             </details>
@@ -902,7 +929,8 @@ export function App() {
                   />
                 )}
                 {page === 4 && <Audit />}
-                {page === 6 && <Memory root={root} />} {page === 5 && prefs}
+                {page === 6 && <Memory key={root} root={root} />}{" "}
+                {page === 5 && prefs}
               </div>
             </section>
           )}

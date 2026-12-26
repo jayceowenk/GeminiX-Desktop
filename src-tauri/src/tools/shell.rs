@@ -206,8 +206,8 @@ pub async fn run(
     let duration =
         std::time::Duration::from_secs(cfg["timeout"].as_u64().unwrap_or(30).clamp(1, 120));
     tokio::select! {
-    _ = stop=>{Box::into_pin(child.kill()).await?;bail!("Cancelled")},
-    _ = tokio::time::sleep(duration)=>{Box::into_pin(child.kill()).await?;bail!("Timed out")},
+    _ = stop=>{child.start_kill()?;child.inner_mut().wait().await?;bail!("Cancelled")},
+    _ = tokio::time::sleep(duration)=>{child.start_kill()?;child.inner_mut().wait().await?;bail!("Timed out")},
     result=async{
         // Nested Windows jobs can miss completion-port notifications. Wait for
         // the shell and both pipes, retaining the outer kill-on-drop job.
@@ -250,4 +250,101 @@ async fn run_scoped_command() {
         output.contains(d.path().file_name().unwrap().to_str().unwrap()),
         "{output}"
     );
+}
+#[cfg(test)]
+mod process_tests {
+    use super::*;
+    use tokio::time::{sleep, timeout, Duration};
+    fn project(js: &str) -> Result<(tempfile::TempDir, PathBuf)> {
+        let d = tempfile::tempdir()?;
+        let cwd = dunce::canonicalize(d.path())?;
+        fs::write(
+            cwd.join("package.json"),
+            json!({"name":"test-fixture","private":true,"scripts":{"test":"node run.cjs"}})
+                .to_string(),
+        )?;
+        fs::write(cwd.join("run.cjs"), js)?;
+        Ok((d, cwd))
+    }
+    fn request() -> Value {
+        json!({"command":"npm test","tool":"run_command"})
+    }
+    #[tokio::test]
+    async fn streams_and_reports_exit() -> Result<()> {
+        let (_d, cwd) =
+            project("console.log('hello'); console.error('diagnostic'); process.exitCode=7;")?;
+        let (_tx, rx) = tokio::sync::oneshot::channel();
+        let lines = Arc::new(Mutex::new(String::new()));
+        let sink = lines.clone();
+        let channel = Channel::new(move |v| {
+            if let tauri::ipc::InvokeResponseBody::Json(s) = v {
+                sink.lock().unwrap().push_str(&s);
+            }
+            Ok(())
+        });
+        let output = run(cwd, &request(), json!({}), Some(channel), rx).await?;
+        assert!(
+            output.contains("hello")
+                && output.contains("diagnostic")
+                && output.trim_end().ends_with('7'),
+            "{output}"
+        );
+        assert!(lines.lock().unwrap().contains("stderr: diagnostic"));
+        Ok(())
+    }
+    #[tokio::test]
+    async fn timeout_stops_job() -> Result<()> {
+        let (_d, cwd) = project("setTimeout(()=>{},30000)")?;
+        let (_tx, rx) = tokio::sync::oneshot::channel();
+        let result = timeout(
+            Duration::from_secs(10),
+            run(cwd, &request(), json!({"timeout":1}), None, rx),
+        )
+        .await?;
+        assert_eq!(result.unwrap_err().to_string(), "Timed out");
+        Ok(())
+    }
+    #[tokio::test]
+    async fn cancel_kills_descendant() -> Result<()> {
+        let (_d, cwd) = project(
+            "require('child_process').spawn(process.execPath,['child.cjs'],{stdio:'inherit'})",
+        )?;
+        fs::write(
+            cwd.join("child.cjs"),
+            "console.log('ready');setTimeout(()=>require('fs').writeFileSync('leak','x'),1500)",
+        )?;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let stop = Mutex::new(Some(tx));
+        let channel = Channel::new(move |v| {
+            if let tauri::ipc::InvokeResponseBody::Json(line) = v {
+                if line.contains("ready") {
+                    if let Some(tx) = stop.lock().unwrap().take() {
+                        let _ = tx.send(());
+                    }
+                }
+            }
+            Ok(())
+        });
+        let result = timeout(
+            Duration::from_secs(20),
+            run(cwd.clone(), &request(), json!({}), Some(channel), rx),
+        )
+        .await?;
+        assert_eq!(result.unwrap_err().to_string(), "Cancelled");
+        sleep(Duration::from_millis(1850)).await;
+        assert!(!cwd.join("leak").exists());
+        Ok(())
+    }
+    #[tokio::test]
+    async fn output_limits() -> Result<()> {
+        let text = "first".to_owned() + &"a".repeat(80000) + "last";
+        let result = drain(text.as_bytes(), &None, "").await?;
+        assert!(
+            result.starts_with("first")
+                && result.ends_with("last")
+                && result.contains("truncated")
+                && result.len() < 16500
+        );
+        Ok(())
+    }
 }

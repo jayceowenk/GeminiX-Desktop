@@ -207,12 +207,53 @@ fn atomic(path: &Path, text: &str, exists: bool) -> Result<()> {
     }
     Ok(())
 }
+fn digest_file(path: &Path) -> Result<String> {
+    ensure!(path.is_file(), "Select a file");
+    let mut hash = Sha256::new();
+    std::io::copy(&mut fs::File::open(path)?, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+fn transfer(from: &Path, to: &Path) -> Result<()> {
+    fs::hard_link(from, to)?;
+    if let Err(e) = fs::remove_file(from) {
+        let _ = fs::remove_file(to);
+        return Err(e.into());
+    }
+    Ok(())
+}
+fn move_file(db: &Store, base: &Path, a: &Value, preview: bool) -> Result<String> {
+    let (source, destination) = (s(a, "path"), s(a, "to"));
+    let from = resolve(base, source, false)?;
+    let to = resolve(base, destination, true)?;
+    let digest = digest_file(&from)?;
+    let proof = hash(&json!([base, source, destination, digest]).to_string());
+    if preview {
+        return Ok(
+            json!({"proof":proof,"diff":format!("rename from {source}\nrename to {destination}")})
+                .to_string(),
+        );
+    }
+    ensure!(s(a, "proof") == proof, "Move changed after preview");
+    let mut conn = db.0.lock().unwrap();
+    let tx = conn.transaction()?;
+    let id = uuid::Uuid::new_v4().to_string();
+    tx.execute(
+        "INSERT INTO move_snapshots VALUES(?,?,?,?,?)",
+        params![id, s(a, "root"), source, destination, digest],
+    )?;
+    transfer(&from, &to)?;
+    tx.commit()?;
+    Ok(json!({"undo":id,"moved":destination}).to_string())
+}
 pub fn edit(db: &Store, a: &Value, preview: bool) -> Result<String> {
     ensure!(
         db.get("settings")["writes"] == true && db.get("settings")["accepted"] == true,
         "Enable writes in Settings"
     );
     let base = root(db, a)?;
+    if s(a, "tool") == "move" {
+        return move_file(db, &base, a, preview);
+    }
     let path = s(a, "path");
     let (p, old) = state(&base, path)?;
     let before = old.as_deref().unwrap_or("");
@@ -248,6 +289,26 @@ pub fn undo(db: &Store, a: &Value) -> Result<String> {
     let mut conn = db.0.lock().unwrap();
     let tx = conn.transaction()?;
     let id = s(a, "id");
+    use rusqlite::OptionalExtension;
+    let moved: Option<(String, String)> = tx
+        .query_row(
+            "SELECT destination,digest FROM move_snapshots WHERE id=? AND root=? AND source=?",
+            params![id, s(a, "root"), s(a, "path")],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((dest, digest)) = moved {
+        let from = resolve(&base, &dest, false)?;
+        let to = resolve(&base, s(a, "path"), true)?;
+        ensure!(
+            digest_file(&from)? == digest,
+            "Refusing to undo a later change"
+        );
+        transfer(&from, &to)?;
+        tx.execute("DELETE FROM move_snapshots WHERE id=?", [id])?;
+        tx.commit()?;
+        return Ok("Move reverted".into());
+    }
     let (old, digest): (Option<String>, String) = tx.query_row(
         "SELECT original,digest FROM snapshots WHERE id=? AND root=? AND path=?",
         params![id, s(a, "root"), s(a, "path")],
@@ -296,6 +357,12 @@ fn preview_commit_undo() -> Result<()> {
     );
     assert!(patch("aaa", &json!({"edits":[{"old":"a","new":"b"}]})).is_err());
     a["id"] = result["undo"].clone();
+    let mut mv = json!({"tool":"move","root":base,"path":"a.txt","to":"b.txt"});
+    mv["proof"] = serde_json::from_str::<Value>(&edit(&db, &mv, true)?)?["proof"].clone();
+    mv["id"] = serde_json::from_str::<Value>(&edit(&db, &mv, false)?)?["undo"].clone();
+    assert!(base.join("b.txt").exists());
+    undo(&db, &mv)?;
+    assert!(!base.join("b.txt").exists());
     fs::write(base.join("a.txt"), "x")?;
     assert!(undo(&db, &a).is_err());
     fs::write(base.join("a.txt"), "a\n")?;

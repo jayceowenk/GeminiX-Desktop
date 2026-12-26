@@ -463,3 +463,26 @@ label {
     animation: none;
   }
 }
+.composer .row,
+.approval .row,
+article .row {
+  flex-wrap: wrap;
+}
+article .row input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+article p,
+.approval code,
+.thread pre {
+  overflow-wrap: anywhere;
+}
+aside select {
+  width: 100%;
+}
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent, #38bdf8);
+  outline-offset: 2px;
+}

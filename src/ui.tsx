@@ -1,8 +1,8 @@
 import { scope } from "./core/agent";
-import React, { useState } from "react";
+import { useState } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
-import { createPatch } from "diff";
-import { Check, Copy, X, Sparkles, ArrowUp } from "lucide-react";
+
+import { Copy, X, Sparkles, ArrowUp } from "lucide-react";
 import Markdown from "react-markdown";
 import highlight from "rehype-highlight";
 import { type Action, gate } from "./core/agent";
@@ -111,7 +111,7 @@ export function Approval({ pending }: { pending: ReturnType<typeof gate> }) {
           Session scope:{" "}
           {a.command
             ? "this exact command in this folder"
-            : a.diff
+            : a.diff !== undefined
               ? "edits to this path"
               : "reads in this workspace"}
         </p>

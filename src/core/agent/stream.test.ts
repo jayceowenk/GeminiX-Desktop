@@ -1,5 +1,5 @@
 import { it, expect, vi } from "vitest";
-import { live } from "./index";
+import { live, Limit, explain } from "./index";
 const send = vi.hoisted(() => vi.fn());
 vi.mock("@google/genai", () => ({
   Type: { STRING: "STRING", OBJECT: "OBJECT" },
@@ -63,4 +63,50 @@ it("stops consuming after cancellation", async () => {
   const write = vi.fn(() => c.abort());
   await expect(run(c, vi.fn(), write)).rejects.toThrow();
   expect(write).toHaveBeenCalledTimes(1);
+});
+it("pauses after 20 model turns with complete call and result pairs", async () => {
+  send.mockReset();
+  for (let i = 0; i < 20; i++)
+    send.mockResolvedValueOnce(
+      stream({ functionCall: { name: "list_dir", args: {} } }),
+    );
+  const c = new AbortController(),
+    call = vi.fn(async () => "ok");
+  const limit = await run(c, call).catch((e) => e);
+  expect(limit).toBeInstanceOf(Limit);
+  expect(call).toHaveBeenCalledTimes(20);
+  expect(limit.contents.at(-1).parts[0].functionResponse.name).toBe("list_dir");
+  send.mockResolvedValueOnce(stream({ text: "finished" }));
+  const write = vi.fn();
+  await live(
+    "",
+    "model",
+    "root",
+    [],
+    "continue",
+    undefined,
+    { signal: c.signal, write, call, thought: vi.fn(), retry: vi.fn() },
+    [],
+    limit.contents,
+  );
+  expect(write).toHaveBeenCalledWith("finished");
+});
+it("retries only a pre-stream 429 with exponential delay", async () => {
+  vi.useFakeTimers();
+  try {
+    send
+      .mockReset()
+      .mockRejectedValueOnce({ status: 429 })
+      .mockRejectedValueOnce({ status: 429 })
+      .mockResolvedValueOnce(stream({ text: "ok" }));
+    const result = run(new AbortController(), vi.fn());
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(send).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await result;
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(explain({ status: 403 })).toMatch(/key/);
+  } finally {
+    vi.useRealTimers();
+  }
 });

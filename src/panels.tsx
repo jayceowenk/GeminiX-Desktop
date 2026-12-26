@@ -32,10 +32,11 @@ export function Preferences({
       <small>LOCAL CONTROL</small>
       <h2>{cfg.accepted ? "Settings" : "AI Data & Local Access Disclosure"}</h2>
       <p>
-        Live mode sends prompts, images, recent chat and approved tool results
-        to Google. Conversations and actions stay in a local SQLite database.
-        Only add trusted folders. External servers can run with your user
-        privileges. Leave permissions off to use chat alone.
+        GeminiX sends prompts, attached images, project paths, enabled memories,
+        recent chat, connected tool schemas and approved results to Google.
+        Local SQLite stores chat, tool events, diffs, snapshots and memories
+        without encryption. Only add trusted folders. External servers can run
+        with your user privileges. Leave permissions off to use chat alone.
       </p>
       <Choices value={value} onChange={set} />
       {cfg.accepted && (
@@ -389,6 +390,7 @@ export function Bridge({
   servers: Server[];
 }) {
   const [flags, set] = useState<Record<string, boolean>>({ readonly: true }),
+    [args, setArgs] = useState(""),
     [profiles, setProfiles] = useState<Profile[]>([]),
     [connected, status] = useState<Record<string, number>>({}),
     [editing, edit] = useState(""),
@@ -406,7 +408,10 @@ export function Bridge({
     const refresh = () =>
       control<State>("profiles")
         .then((v) => {
-          if (active) apply(v);
+          if (active) {
+            setProfiles(v.profiles);
+            status(v.connected);
+          }
         })
         .catch((e) => warn(String(e)));
     void refresh();
@@ -420,6 +425,7 @@ export function Bridge({
     try {
       apply(await control<State>("profiles", list));
       forget(changed);
+      setArgs("");
       input("");
       label("");
       edit("");
@@ -505,13 +511,29 @@ export function Bridge({
             value={server}
             onChange={(e) => input(e.target.value)}
           />
+          {!server.trim().startsWith("https://") && (
+            <textarea
+              aria-label="Server arguments"
+              placeholder="One stdio argument per line, no secrets"
+              rows={2}
+              value={args}
+              onChange={(e) => setArgs(e.target.value)}
+            />
+          )}
           <button
             disabled={!server.trim() || !name.trim()}
             onClick={() =>
               void save(
                 [
                   ...profiles.filter((p) => p.name !== editing),
-                  { name: name.trim(), endpoint: server.trim(), enabled: true },
+                  {
+                    name: name.trim(),
+                    endpoint: server.trim(),
+                    args: server.trim().startsWith("https://")
+                      ? []
+                      : args.split("\n").filter(Boolean),
+                    enabled: true,
+                  },
                 ],
                 editing,
               )
@@ -523,6 +545,7 @@ export function Bridge({
             <button
               onClick={() => {
                 edit("");
+                setArgs("");
                 input("");
                 label("");
               }}
@@ -543,11 +566,13 @@ export function Bridge({
                   : "Connected · " + connected[p.name] + " tools"}
             </strong>
             <p>{p.endpoint}</p>
+            {!!p.args?.length && <pre>{JSON.stringify(p.args)}</pre>}
             <div className="row">
               <button
                 onClick={() => {
                   edit(p.name);
                   input(p.endpoint);
+                  setArgs(p.args?.join("\n") ?? "");
                   label(p.name);
                 }}
               >

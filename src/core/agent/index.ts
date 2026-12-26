@@ -12,6 +12,7 @@ export type Action = {
   to?: string;
   server?: string;
   endpoint?: string;
+  args?: string[];
   method?: string;
   shell?: string;
   url?: string;
@@ -137,6 +138,8 @@ export function validate(name: string, args: unknown, root: string): Action {
   for (const k of required[name] ?? [])
     if (v[k] === undefined || (!v[k] && k !== "content"))
       throw Error("Missing " + k);
+  if (name === "apply_patch" && v.edits && v.unified_diff)
+    throw Error("Choose only one edit format");
   if (name === "apply_patch" && !v.edits && !v.unified_diff)
     throw Error("Provide edits or unified_diff");
   return { path: ".", ...v, tool: name, root } as Action;
@@ -264,6 +267,7 @@ export async function live(
     const calls = reply.flatMap((p) =>
       p.functionCall ? [p.functionCall] : [],
     );
+    signal.throwIfAborted();
     if (!calls.length) return;
     async function respond(f: (typeof calls)[number]): Promise<Part> {
       const name = f.name || "invalid";
@@ -287,6 +291,7 @@ export async function live(
       return { functionResponse: { name, id: f.id, response } };
     }
     const responses: Part[] = [];
+    if (calls.length > 32) throw new Error("Too many simultaneous tools");
     if (calls.every((c) => readOnly.has(c.name ?? "")) && parallelAllowed(h))
       responses.push(...(await Promise.all(calls.map(respond))));
     else for (const c of calls) responses.push(await respond(c));
